@@ -28,6 +28,7 @@ public class Mouser {
         try {
             if (isMac) {
                 Process process = new ProcessBuilder("caffeinate", "-dims").start();
+                // SIGTERM can bypass normal cleanup, so the child needs a shutdown hook.
                 Thread shutdownHook = new Thread(() -> stopProcess(process));
                 try {
                     Runtime.getRuntime().addShutdownHook(shutdownHook);
@@ -88,6 +89,7 @@ public class Mouser {
         });
     }
 
+    // Time, pointer access, and retries are replaceable for pointer-loss tests.
     static Point getPointerLocation(LocalTime stopTime, Supplier<LocalTime> timeSupplier,
                                     Supplier<PointerInfo> pointerSupplier, Callable<Void> retryWaiter) throws Exception {
         while (true) {
@@ -143,6 +145,7 @@ public class Mouser {
         return isOnScreen;
     }
 
+    // Keep an inset around each screen corner to avoid macOS hot-corner actions.
     private static boolean isInCornerExclusionZone(Point point, Rectangle bounds) {
         boolean nearLeft = point.x <= bounds.x + CORNER_EXCLUSION_PIXELS;
         boolean nearRight = point.x >= bounds.x + bounds.width - 1 - CORNER_EXCLUSION_PIXELS;
@@ -167,6 +170,7 @@ public class Mouser {
         return now.isAfter(stopTime);
     }
 
+    // Cap each wait so the loop can enforce the requested stop time.
     static long delayBeforeStop(LocalTime stopTime, LocalTime now, long preferredDelay) {
         if (stopTime == null) {
             return preferredDelay;
@@ -179,6 +183,7 @@ public class Mouser {
         if (waitLimitMillis == 0) {
             return;
         }
+        // A failed ping launch must not stop mouse activity or sleep prevention.
         Process pingProcess;
         try {
             pingProcess = new ProcessBuilder("ping", "-c", "1", "-t", "3", vpnHost)
@@ -208,6 +213,7 @@ public class Mouser {
         if (process == null || !process.isAlive()) {
             return;
         }
+        // Request termination first, then force it if the child does not exit.
         process.destroy();
         try {
             if (!process.waitFor(1, TimeUnit.SECONDS)) {
