@@ -49,6 +49,8 @@ java -jar Mouser.jar --vpn-host internal.example.com 18:00
 
 Press `Ctrl+C` to stop Mouser before the configured stop time.
 
+Usage errors exit with status 2. Processing failures exit with status 1.
+
 ## Choose a VPN target
 
 Select a host whose packets use the VPN tunnel. A host that responds to ping does not necessarily use the VPN. Public addresses often bypass the tunnel on a split-tunnel connection.
@@ -71,9 +73,13 @@ On macOS, Mouser starts `caffeinate -dims`. These assertions prevent display sle
 
 Mouser uses `java.awt.Robot` on every platform. It reads the current pointer location and moves the pointer one pixel to the side. The direction alternates on each cycle.
 
-When `--vpn-host` is set on macOS, Mouser runs `ping -c 1 -t 3 <host>`. It stops a ping process that exceeds the five-second Java wait limit. Failed or timed-out pings are logged, and the activity loop continues.
+Mouser rejects moves within 10 pixels of any screen corner. If the preferred move is unsafe, it tries the opposite direction. It skips the move when both directions are unsafe. Screen bounds are read on each cycle, including displays with negative coordinates.
 
-Each cycle performs the optional ping, moves the pointer, and waits 60 seconds. The first cycle starts immediately.
+When `--vpn-host` is set on macOS, Mouser runs `ping -c 1 -t 3 <host>`. The Java wait ends after five seconds or at the configured stop time, whichever comes first. Failed, timed-out, and unavailable ping commands are logged, and the activity loop continues.
+
+Each cycle performs the optional ping, moves the pointer, and waits 60 seconds. The wait is shorter when the stop time falls inside the interval. Mouser checks the stop time after ping and pointer waits.
+
+A shutdown hook stops `caffeinate` when JVM termination bypasses normal cleanup. Both cleanup paths wait for the child process to exit.
 
 ## Limitations
 
@@ -92,4 +98,14 @@ The manifest declares `Mouser` as the main class. These commands replace the cla
 ```bash
 javac --release 17 -d out src/Mouser.java
 jar cfm Mouser.jar out/MANIFEST.MF -C out Mouser.class
+```
+
+## Tests
+
+On a macOS desktop, run `test/run-tests.sh` from the repository root. The script compiles the source and JAR in a temporary directory. It runs unit assertions, CLI checks, and process lifecycle checks.
+
+The lifecycle test starts a real `caffeinate` child and a Mouser instance with `ping` unavailable. It stops only the processes that the test starts. Temporary files are removed on exit.
+
+```bash
+./test/run-tests.sh
 ```

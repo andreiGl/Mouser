@@ -1,114 +1,252 @@
 import java.awt.*;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 public class Mouser {
-    private static LocalTime getStopTime(String stop) {
+    private static final long ACTIVITY_DELAY_MILLIS = 60_000;
+    private static final long POINTER_RETRY_DELAY_MILLIS = 2_000;
+    private static final long PING_WAIT_LIMIT_MILLIS = 5_000;
+    private static final int CORNER_EXCLUSION_PIXELS = 10;
+
+    static LocalTime getStopTime(String stop) {
         System.out.println("Setting stopTime to " + stop);
-        LocalTime stopTime;
-        try {
-            stopTime = LocalTime.parse(stop);
-        } catch (DateTimeParseException ex) {
-            System.out.println("Invalid stopTime argument! \nTime format error: " + ex.getLocalizedMessage());
-            return null;
-        }
+        LocalTime stopTime = LocalTime.parse(stop);
         System.out.println("StopTime: " + stopTime.toString());
         return stopTime;
     }
 
-    public static void process(String stop, String vpnHost) {
+    public static void process(String stop, String vpnHost) throws Exception {
         LocalTime stopTime = stop != null ? getStopTime(stop) : null;
         String os = System.getProperty("os.name").toLowerCase();
         boolean isMac = os.contains("mac");
         Process caffeinateProcess = null;
+        Thread caffeinateShutdownHook = null;
         try {
             if (isMac) {
-                caffeinateProcess = new ProcessBuilder("caffeinate", "-dims").start();
+                Process process = new ProcessBuilder("caffeinate", "-dims").start();
+                Thread shutdownHook = new Thread(() -> stopProcess(process));
+                try {
+                    Runtime.getRuntime().addShutdownHook(shutdownHook);
+                } catch (RuntimeException | Error ex) {
+                    stopProcess(process);
+                    throw ex;
+                }
+                caffeinateProcess = process;
+                caffeinateShutdownHook = shutdownHook;
                 System.out.println("Started caffeinate process to prevent sleep.");
             }
             if (vpnHost != null && !isMac) {
                 System.out.println("VPN ping is supported only on macOS.");
             }
             Robot r = new Robot();
-            PointerInfo pInfo;
             int direction = 1;
-            while (true) {
-                if (stopTime != null && isStopTimeNow(stopTime)) {
+            while (!shouldStop(stopTime)) {
+                if (isMac && vpnHost != null) {
+                    long pingWait = delayBeforeStop(stopTime, LocalTime.now(), PING_WAIT_LIMIT_MILLIS);
+                    pingVpnHost(vpnHost, pingWait);
+                }
+                if (shouldStop(stopTime)) {
                     break;
                 }
-                if (isMac && vpnHost != null) {
-                    pingVpnHost(vpnHost);
+                Point p = getPointerLocation(stopTime);
+                if (p == null) {
+                    break;
                 }
-                do {
-                    pInfo = MouseInfo.getPointerInfo();
-                    if (pInfo == null) {
-                        r.delay(1000 * 2);
-                    }
-                } while (pInfo == null);
-                Point p = pInfo.getLocation();
-                int x = (int) p.getX();
-                int y = (int) p.getY();
-                r.mouseMove(x + direction, y);
+                moveMouseSafely(r, p, direction);
                 direction *= -1;
-                Thread.sleep(60_000);
+                long activityDelay = delayBeforeStop(stopTime, LocalTime.now(), ACTIVITY_DELAY_MILLIS);
+                if (activityDelay > 0) {
+                    Thread.sleep(activityDelay);
+                }
             }
-        } catch (Exception e) {
-            System.out.println("Error: " + e.getMessage());
         } finally {
-            if (isMac && caffeinateProcess != null) {
-                caffeinateProcess.destroy();
+            stopProcess(caffeinateProcess);
+            if (caffeinateShutdownHook != null) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(caffeinateShutdownHook);
+                } catch (IllegalStateException ex) {
+                    // JVM shutdown already owns the hook.
+                }
+            }
+            if (caffeinateProcess != null) {
                 System.out.println("Stopped caffeinate process.");
             }
         }
     }
 
-    private static void pingVpnHost(String vpnHost) throws Exception {
-        Process pingProcess = new ProcessBuilder("ping", "-c", "1", "-t", "3", vpnHost)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start();
-        if (!pingProcess.waitFor(5, TimeUnit.SECONDS)) {
-            pingProcess.destroyForcibly();
-            System.out.println("VPN ping timed out for " + vpnHost);
-        } else if (pingProcess.exitValue() != 0) {
-            System.out.println("VPN ping failed for " + vpnHost + " with exit code " + pingProcess.exitValue());
+    private static Point getPointerLocation(LocalTime stopTime) throws Exception {
+        return getPointerLocation(stopTime, LocalTime::now, MouseInfo::getPointerInfo, () -> {
+            long retryDelay = delayBeforeStop(stopTime, LocalTime.now(), POINTER_RETRY_DELAY_MILLIS);
+            if (retryDelay > 0) {
+                Thread.sleep(retryDelay);
+            }
+            return null;
+        });
+    }
+
+    static Point getPointerLocation(LocalTime stopTime, Supplier<LocalTime> timeSupplier,
+                                    Supplier<PointerInfo> pointerSupplier, Callable<Void> retryWaiter) throws Exception {
+        while (true) {
+            if (shouldStop(stopTime, timeSupplier.get())) {
+                return null;
+            }
+            PointerInfo pointerInfo = pointerSupplier.get();
+            if (pointerInfo != null) {
+                return pointerInfo.getLocation();
+            }
+            retryWaiter.call();
         }
     }
 
-    private static boolean isStopTimeNow(LocalTime stopTime) {
-        LocalTime now = LocalTime.now();
-        if (now.isAfter(stopTime)) {
+    private static void moveMouseSafely(Robot robot, Point position, int direction) {
+        Point destination = getSafeMoveDestination(position, direction, getScreenBounds());
+        if (destination != null) {
+            robot.mouseMove(destination.x, destination.y);
+        }
+    }
+
+    static Point getSafeMoveDestination(Point position, int direction, Rectangle[] screenBounds) {
+        Point preferredPosition = new Point(position.x + direction, position.y);
+        if (isSafeMousePosition(preferredPosition, screenBounds)) {
+            return preferredPosition;
+        }
+        Point alternatePosition = new Point(position.x - direction, position.y);
+        if (isSafeMousePosition(alternatePosition, screenBounds)) {
+            return alternatePosition;
+        }
+        return null;
+    }
+
+    private static Rectangle[] getScreenBounds() {
+        GraphicsDevice[] devices = GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices();
+        Rectangle[] bounds = new Rectangle[devices.length];
+        for (int i = 0; i < devices.length; i++) {
+            bounds[i] = devices[i].getDefaultConfiguration().getBounds();
+        }
+        return bounds;
+    }
+
+    static boolean isSafeMousePosition(Point point, Rectangle[] screenBounds) {
+        boolean isOnScreen = false;
+        for (Rectangle bounds : screenBounds) {
+            if (bounds.contains(point)) {
+                if (isInCornerExclusionZone(point, bounds)) {
+                    return false;
+                }
+                isOnScreen = true;
+            }
+        }
+        return isOnScreen;
+    }
+
+    private static boolean isInCornerExclusionZone(Point point, Rectangle bounds) {
+        boolean nearLeft = point.x <= bounds.x + CORNER_EXCLUSION_PIXELS;
+        boolean nearRight = point.x >= bounds.x + bounds.width - 1 - CORNER_EXCLUSION_PIXELS;
+        boolean nearTop = point.y <= bounds.y + CORNER_EXCLUSION_PIXELS;
+        boolean nearBottom = point.y >= bounds.y + bounds.height - 1 - CORNER_EXCLUSION_PIXELS;
+        return (nearLeft || nearRight) && (nearTop || nearBottom);
+    }
+
+    private static boolean shouldStop(LocalTime stopTime) {
+        return shouldStop(stopTime, LocalTime.now());
+    }
+
+    private static boolean shouldStop(LocalTime stopTime, LocalTime now) {
+        if (stopTime != null && isStopTimeNow(stopTime, now)) {
             System.out.println("StopTime reached, current time: " + now);
             return true;
         }
         return false;
     }
 
-    public static void main(String[] args) {
-        String stop = null;
-        String vpnHost = null;
-        for (int i = 0; i < args.length; i++) {
-            if ("--vpn-host".equals(args[i])) {
-                if (++i >= args.length) {
-                    System.out.println("Missing host after --vpn-host.");
-                    printUsage();
-                    return;
-                }
-                vpnHost = args[i];
-            } else if (args[i].startsWith("--")) {
-                System.out.println("Unknown option: " + args[i]);
-                printUsage();
-                return;
-            } else if (stop == null) {
-                stop = args[i];
-            } else {
-                System.out.println("Unexpected argument: " + args[i]);
-                printUsage();
-                return;
+    static boolean isStopTimeNow(LocalTime stopTime, LocalTime now) {
+        return now.isAfter(stopTime);
+    }
+
+    static long delayBeforeStop(LocalTime stopTime, LocalTime now, long preferredDelay) {
+        if (stopTime == null) {
+            return preferredDelay;
+        }
+        long remainingMillis = ChronoUnit.MILLIS.between(now, stopTime);
+        return Math.max(0, Math.min(preferredDelay, remainingMillis));
+    }
+
+    private static void pingVpnHost(String vpnHost, long waitLimitMillis) throws InterruptedException {
+        if (waitLimitMillis == 0) {
+            return;
+        }
+        Process pingProcess;
+        try {
+            pingProcess = new ProcessBuilder("ping", "-c", "1", "-t", "3", vpnHost)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+        } catch (java.io.IOException | SecurityException ex) {
+            System.out.println("Could not start VPN ping for " + vpnHost + ": " + ex.getMessage());
+            return;
+        }
+        try {
+            if (!pingProcess.waitFor(waitLimitMillis, TimeUnit.MILLISECONDS)) {
+                pingProcess.destroyForcibly();
+                pingProcess.waitFor(1, TimeUnit.SECONDS);
+                System.out.println("VPN ping timed out for " + vpnHost);
+            } else if (pingProcess.exitValue() != 0) {
+                System.out.println("VPN ping failed for " + vpnHost + " with exit code " + pingProcess.exitValue());
+            }
+        } finally {
+            if (pingProcess.isAlive()) {
+                pingProcess.destroyForcibly();
             }
         }
-        Mouser.process(stop, vpnHost);
+    }
+
+    private static void stopProcess(Process process) {
+        if (process == null || !process.isAlive()) {
+            return;
+        }
+        process.destroy();
+        try {
+            if (!process.waitFor(1, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(1, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException ex) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    public static void main(String[] args) {
+        try {
+            String stop = null;
+            String vpnHost = null;
+            for (int i = 0; i < args.length; i++) {
+                if ("--vpn-host".equals(args[i])) {
+                    if (++i >= args.length) {
+                        throw new IllegalArgumentException("Missing host after --vpn-host.");
+                    }
+                    vpnHost = args[i];
+                } else if (args[i].startsWith("--")) {
+                    throw new IllegalArgumentException("Unknown option: " + args[i]);
+                } else if (stop == null) {
+                    stop = args[i];
+                } else {
+                    throw new IllegalArgumentException("Unexpected argument: " + args[i]);
+                }
+            }
+            Mouser.process(stop, vpnHost);
+        } catch (DateTimeParseException | IllegalArgumentException ex) {
+            System.out.println(ex.getMessage());
+            printUsage();
+            System.exit(2);
+        } catch (Exception ex) {
+            System.out.println("Error: " + ex.getMessage());
+            System.exit(1);
+        }
     }
 
     private static void printUsage() {
