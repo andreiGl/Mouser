@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 
 public class Mouser {
     private static final long ACTIVITY_DELAY_MILLIS = 60_000;
+    private static final long NATIVE_ACTIVITY_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(30);
+    private static final long NATIVE_CHECK_DELAY_MILLIS = 10_000;
     private static final long POINTER_RETRY_DELAY_MILLIS = 2_000;
     private static final long PING_WAIT_LIMIT_MILLIS = 5_000;
     private static final int CORNER_EXCLUSION_PIXELS = 10;
@@ -20,9 +22,22 @@ public class Mouser {
     }
 
     public static void process(String stop, String vpnHost) throws Exception {
+        process(stop, vpnHost, false, null);
+    }
+
+    static void process(String stop, String vpnHost, boolean nativeActivity, Integer idleSeconds) throws Exception {
         LocalTime stopTime = stop != null ? getStopTime(stop) : null;
         String os = System.getProperty("os.name").toLowerCase();
         boolean isMac = os.contains("mac");
+        if (nativeActivity && !isMac) {
+            throw new IllegalArgumentException("Native activity is supported only on macOS.");
+        }
+        if (!nativeActivity && idleSeconds != null) {
+            throw new IllegalArgumentException("The --idle-seconds option requires --native-activity.");
+        }
+        if (nativeActivity) {
+            NativeActivity.ensureAvailable();
+        }
         Process caffeinateProcess = null;
         Thread caffeinateShutdownHook = null;
         try {
@@ -43,25 +58,63 @@ public class Mouser {
             if (vpnHost != null && !isMac) {
                 System.out.println("VPN ping is supported only on macOS.");
             }
-            Robot r = new Robot();
+            Robot r = nativeActivity ? null : new Robot();
             int direction = 1;
+            long nextPingNanos = System.nanoTime();
+            long nextNativeActivityNanos = System.nanoTime();
+            boolean nativePauseLogged = false;
             while (!shouldStop(stopTime)) {
-                if (isMac && vpnHost != null) {
+                if (isMac && vpnHost != null && System.nanoTime() >= nextPingNanos) {
                     long pingWait = delayBeforeStop(stopTime, LocalTime.now(), PING_WAIT_LIMIT_MILLIS);
                     pingVpnHost(vpnHost, pingWait);
+                    nextPingNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
                 }
                 if (shouldStop(stopTime)) {
                     break;
                 }
-                Point p = getPointerLocation(stopTime);
-                if (p == null) {
-                    break;
+                long cycleDelayMillis;
+                if (nativeActivity) {
+                    cycleDelayMillis = NATIVE_CHECK_DELAY_MILLIS;
+                    if (System.nanoTime() >= nextNativeActivityNanos) {
+                        nextNativeActivityNanos = System.nanoTime() + NATIVE_ACTIVITY_INTERVAL_NANOS;
+                        try {
+                            if (NativeActivity.isLocked()) {
+                                if (!nativePauseLogged) {
+                                    System.out.println("Native activity paused while the screen is locked.");
+                                }
+                                nativePauseLogged = true;
+                                nextNativeActivityNanos = System.nanoTime()
+                                        + TimeUnit.MILLISECONDS.toNanos(NATIVE_CHECK_DELAY_MILLIS);
+                            } else {
+                                nativePauseLogged = false;
+                                if (idleSeconds == null || NativeActivity.idleSeconds() >= idleSeconds) {
+                                    NativeActivity.zen();
+                                    System.out.println("Sent native zero-delta activity.");
+                                }
+                            }
+                        } catch (java.io.IOException | NumberFormatException ex) {
+                            System.out.println("Native activity error: " + ex.getMessage());
+                        }
+                    }
+                    long nativeDelayMillis = Math.max(0,
+                            TimeUnit.NANOSECONDS.toMillis(nextNativeActivityNanos - System.nanoTime()));
+                    cycleDelayMillis = Math.min(cycleDelayMillis, nativeDelayMillis);
+                } else {
+                    Point p = getPointerLocation(stopTime);
+                    if (p == null) {
+                        break;
+                    }
+                    moveMouseSafely(r, p, direction);
+                    direction *= -1;
+                    cycleDelayMillis = ACTIVITY_DELAY_MILLIS;
                 }
-                moveMouseSafely(r, p, direction);
-                direction *= -1;
-                long activityDelay = delayBeforeStop(stopTime, LocalTime.now(), ACTIVITY_DELAY_MILLIS);
-                if (activityDelay > 0) {
-                    Thread.sleep(activityDelay);
+                if (isMac && vpnHost != null) {
+                    long pingDelayMillis = Math.max(0, TimeUnit.NANOSECONDS.toMillis(nextPingNanos - System.nanoTime()));
+                    cycleDelayMillis = Math.min(cycleDelayMillis, pingDelayMillis);
+                }
+                cycleDelayMillis = delayBeforeStop(stopTime, LocalTime.now(), cycleDelayMillis);
+                if (cycleDelayMillis > 0) {
+                    Thread.sleep(cycleDelayMillis);
                 }
             }
         } finally {
@@ -209,7 +262,7 @@ public class Mouser {
         }
     }
 
-    private static void stopProcess(Process process) {
+    static void stopProcess(Process process) {
         if (process == null || !process.isAlive()) {
             return;
         }
@@ -230,12 +283,28 @@ public class Mouser {
         try {
             String stop = null;
             String vpnHost = null;
+            boolean nativeActivity = false;
+            Integer idleSeconds = null;
             for (int i = 0; i < args.length; i++) {
                 if ("--vpn-host".equals(args[i])) {
                     if (++i >= args.length) {
                         throw new IllegalArgumentException("Missing host after --vpn-host.");
                     }
                     vpnHost = args[i];
+                } else if ("--native-activity".equals(args[i])) {
+                    nativeActivity = true;
+                } else if ("--idle-seconds".equals(args[i])) {
+                    if (++i >= args.length) {
+                        throw new IllegalArgumentException("Missing value after --idle-seconds.");
+                    }
+                    try {
+                        idleSeconds = Integer.valueOf(args[i]);
+                    } catch (NumberFormatException ex) {
+                        throw new IllegalArgumentException("Invalid --idle-seconds value: " + args[i]);
+                    }
+                    if (idleSeconds <= 0) {
+                        throw new IllegalArgumentException("The --idle-seconds value must be positive.");
+                    }
                 } else if (args[i].startsWith("--")) {
                     throw new IllegalArgumentException("Unknown option: " + args[i]);
                 } else if (stop == null) {
@@ -244,7 +313,10 @@ public class Mouser {
                     throw new IllegalArgumentException("Unexpected argument: " + args[i]);
                 }
             }
-            Mouser.process(stop, vpnHost);
+            if (idleSeconds != null && !nativeActivity) {
+                throw new IllegalArgumentException("The --idle-seconds option requires --native-activity.");
+            }
+            Mouser.process(stop, vpnHost, nativeActivity, idleSeconds);
         } catch (DateTimeParseException | IllegalArgumentException ex) {
             System.out.println(ex.getMessage());
             printUsage();
@@ -256,7 +328,8 @@ public class Mouser {
     }
 
     private static void printUsage() {
-        System.out.println("Usage: java -jar Mouser.jar [stopTime] [--vpn-host host]");
+        System.out.println("Usage: java -jar Mouser.jar [stopTime] [--vpn-host host] [--native-activity] [--idle-seconds N]");
         System.out.println("The stopTime format is HH:mm, for example: 14:28");
+        System.out.println("The --idle-seconds option requires --native-activity.");
     }
 }

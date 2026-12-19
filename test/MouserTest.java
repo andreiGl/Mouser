@@ -1,5 +1,6 @@
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.io.IOException;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,6 +16,7 @@ public class MouserTest {
         testPointerRetryStopsAtDeadline();
         testCornerExclusion();
         testSafeMoveDestination();
+        testNativeHelper();
         System.out.println("MouserTest: " + assertions + " assertions passed");
     }
 
@@ -83,6 +85,25 @@ public class MouserTest {
         assertNull(Mouser.getSafeMoveDestination(new Point(0, 0), 1, screens), "Both moves blocked at corner");
     }
 
+    private static void testNativeHelper() throws Exception {
+        assertTrue(NativeActivity.checkAccess(), "Read-only permission fixture");
+        assertFalse(NativeActivity.isLocked(), "Unlocked-screen fixture");
+        assertTrue(NativeActivity.idleSeconds() >= 0, "Read a nonnegative idle time from macOS");
+        assertEquals(6.5, NativeActivity.parseIdleSeconds("6.5"), "Idle seconds parsing");
+        assertInvalidNativeIdle("not-a-number");
+        assertInvalidNativeIdle("-1");
+    }
+
+    private static void assertInvalidNativeIdle(String value) {
+        assertions++;
+        try {
+            NativeActivity.parseIdleSeconds(value);
+            throw new AssertionError("Expected IOException for idle time " + value);
+        } catch (IOException expected) {
+            // Expected input rejection.
+        }
+    }
+
     private static void assertDateTimeParseFailure(String value) {
         assertions++;
         try {
@@ -117,6 +138,13 @@ public class MouserTest {
     private static void assertEquals(long expected, long actual, String message) {
         assertions++;
         if (expected != actual) {
+            throw new AssertionError(message + ": expected " + expected + ", got " + actual);
+        }
+    }
+
+    private static void assertEquals(double expected, double actual, String message) {
+        assertions++;
+        if (Double.compare(expected, actual) != 0) {
             throw new AssertionError(message + ": expected " + expected + ", got " + actual);
         }
     }

@@ -29,21 +29,59 @@ trap cleanup EXIT
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/mouser-tests.XXXXXX") || exit 1
 mkdir -p "$TEMP_DIR/unit" "$TEMP_DIR/app" "$TEMP_DIR/bin" || exit 1
 
-if ! javac --release 17 -d "$TEMP_DIR/unit" "$ROOT_DIR/src/Mouser.java" "$ROOT_DIR/test/MouserTest.java"; then
+swiftc -target arm64-apple-macos12.0 "$ROOT_DIR/native/MouserNativeHelper.swift" -o "$ROOT_DIR/MouserNativeHelper" || exit 1
+codesign --sign - --identifier "ca.glotov.mouser.nativehelper" "$ROOT_DIR/MouserNativeHelper" || exit 1
+if [ "$("$ROOT_DIR/MouserNativeHelper" check-access)" != "granted" ]; then
+    printf '%s\n' 'Native helper does not have event-posting permission.' >&2
+    exit 1
+fi
+export MOUSER_NATIVE_HELPER="$ROOT_DIR/MouserNativeHelper"
+
+if ! javac --release 17 -d "$TEMP_DIR/unit" "$ROOT_DIR/src/Mouser.java" "$ROOT_DIR/src/NativeActivity.java" "$ROOT_DIR/test/MouserTest.java"; then
     exit 1
 fi
 if ! java -cp "$TEMP_DIR/unit" MouserTest; then
     fail "Unit tests"
 fi
 
-if ! javac --release 17 -d "$TEMP_DIR/app" "$ROOT_DIR/src/Mouser.java"; then
+if ! javac --release 17 -d "$TEMP_DIR/app" "$ROOT_DIR/src/Mouser.java" "$ROOT_DIR/src/NativeActivity.java"; then
     exit 1
 fi
-if ! jar cfm "$TEMP_DIR/Mouser.jar" "$ROOT_DIR/out/MANIFEST.MF" -C "$TEMP_DIR/app" Mouser.class; then
+if ! jar cfm "$TEMP_DIR/Mouser.jar" "$ROOT_DIR/out/MANIFEST.MF" -C "$TEMP_DIR/app" Mouser.class -C "$TEMP_DIR/app" NativeActivity.class; then
     exit 1
 fi
 
 JAR_FILE="$TEMP_DIR/Mouser.jar"
+
+cat > "$TEMP_DIR/bin/MouserNativeHelper" <<'EOF'
+#!/bin/sh
+case "$1" in
+    check-access)
+        if [ "${MOUSER_TEST_ACCESS:-granted}" = "denied" ]; then
+            printf '%s\n' 'denied'
+        else
+            printf '%s\n' 'granted'
+        fi
+        ;;
+    idle)
+        printf '%s\n' '6.500'
+        ;;
+    locked)
+        printf '%s\n' 'unlocked'
+        ;;
+    zen)
+        printf '%s\n' 'zen' >> "$MOUSER_TEST_LOG_DIR/zen.log"
+        printf '%s\n' 'ok'
+        ;;
+    *)
+        printf 'Unknown native helper command: %s\n' "$1" >&2
+        exit 1
+        ;;
+esac
+EOF
+chmod +x "$TEMP_DIR/bin/MouserNativeHelper" || exit 1
+export MOUSER_TEST_LOG_DIR="$TEMP_DIR"
+export MOUSER_NATIVE_HELPER="$TEMP_DIR/bin/MouserNativeHelper"
 
 assert_status() {
     label=$1
@@ -64,9 +102,16 @@ assert_status "Missing VPN host" 2 /usr/bin/java -jar "$JAR_FILE" --vpn-host
 assert_status "Unexpected argument" 2 /usr/bin/java -jar "$JAR_FILE" 18:00 extra
 assert_status "Malformed stop time" 2 /usr/bin/java -jar "$JAR_FILE" invalid-time
 assert_status "Combined options" 0 /usr/bin/java -jar "$JAR_FILE" --vpn-host 127.0.0.1 00:00
+assert_status "Native activity with stop time" 0 /usr/bin/java -jar "$JAR_FILE" --native-activity 00:00
+assert_status "Idle threshold requires native mode" 2 /usr/bin/java -jar "$JAR_FILE" --idle-seconds 300
+assert_status "Missing idle threshold" 2 /usr/bin/java -jar "$JAR_FILE" --native-activity --idle-seconds
+assert_status "Invalid idle threshold" 2 /usr/bin/java -jar "$JAR_FILE" --native-activity --idle-seconds 0
+assert_status "Combined native options" 0 /usr/bin/java -jar "$JAR_FILE" --native-activity --idle-seconds 300 00:00
+assert_status "Missing native helper" 1 env MOUSER_NATIVE_HELPER="$TEMP_DIR/missing-helper" /usr/bin/java -jar "$JAR_FILE" --native-activity 00:00
+assert_status "Denied native helper access" 1 env MOUSER_TEST_ACCESS=denied /usr/bin/java -jar "$JAR_FILE" --native-activity 00:00
 
 ln -s /usr/bin/caffeinate "$TEMP_DIR/bin/caffeinate" || exit 1
-PATH="$TEMP_DIR/bin" /usr/bin/java -jar "$JAR_FILE" --vpn-host 127.0.0.1 > "$TEMP_DIR/lifecycle.log" 2>&1 &
+PATH="$TEMP_DIR/bin" /usr/bin/java -jar "$JAR_FILE" --vpn-host 127.0.0.1 --native-activity --idle-seconds 1 > "$TEMP_DIR/lifecycle.log" 2>&1 &
 JAVA_PID=$!
 
 attempt=0
@@ -94,6 +139,13 @@ if grep -q "Could not start VPN ping" "$TEMP_DIR/lifecycle.log" && kill -0 "$JAV
     printf 'PASS: Missing ping leaves Mouser active\n'
 else
     fail "Missing ping leaves Mouser active"
+    printf '%s\n' "$(<"$TEMP_DIR/lifecycle.log")" >&2
+fi
+
+if grep -q "Sent native zero-delta activity." "$TEMP_DIR/lifecycle.log" && grep -q "zen" "$TEMP_DIR/zen.log"; then
+    printf 'PASS: Native activity uses its own helper\n'
+else
+    fail "Native activity uses its own helper"
     printf '%s\n' "$(<"$TEMP_DIR/lifecycle.log")" >&2
 fi
 
