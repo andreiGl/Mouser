@@ -1,6 +1,8 @@
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +19,8 @@ public class MouserTest {
         testCornerExclusion();
         testSafeMoveDestination();
         testNativeHelper();
+        testSlackPauseScheduling();
+        testWeekendPause();
         System.out.println("MouserTest: " + assertions + " assertions passed");
     }
 
@@ -102,6 +106,55 @@ public class MouserTest {
         } catch (IOException expected) {
             // Expected input rejection.
         }
+    }
+
+    private static void testSlackPauseScheduling() {
+        SlackPause overnight = new SlackPause(LocalTime.of(18, 0), LocalTime.of(8, 0));
+        assertTrue(overnight.isPaused(LocalTime.of(18, 0)), "Pause starts at 18:00");
+        assertTrue(overnight.isPaused(LocalTime.of(23, 59)), "Pause before midnight");
+        assertTrue(overnight.isPaused(LocalTime.MIDNIGHT), "Pause at midnight");
+        assertTrue(overnight.isPaused(LocalTime.of(7, 59)), "Pause before morning end");
+        assertFalse(overnight.isPaused(LocalTime.of(8, 0)), "Pause ends at 08:00");
+        assertFalse(overnight.isPaused(LocalTime.NOON), "No pause at noon");
+        assertFalse(overnight.isPaused(LocalTime.of(17, 59)), "No pause before evening start");
+        assertEquals("18:00 to 08:00", overnight.describe(), "Pause description");
+
+        SlackPause daytime = new SlackPause(LocalTime.of(8, 0), LocalTime.of(18, 0));
+        assertTrue(daytime.isPaused(LocalTime.of(8, 0)), "Daytime start is inclusive");
+        assertTrue(daytime.isPaused(LocalTime.NOON), "Daytime pause at noon");
+        assertTrue(daytime.isPaused(LocalTime.of(17, 59)), "Daytime pause before end");
+        assertFalse(daytime.isPaused(LocalTime.of(18, 0)), "Daytime end is exclusive");
+        assertFalse(daytime.isPaused(LocalTime.MIDNIGHT), "No daytime pause at midnight");
+        assertEqualTimesRejected();
+    }
+
+    private static void assertEqualTimesRejected() {
+        assertions++;
+        try {
+            new SlackPause(LocalTime.NOON, LocalTime.NOON);
+            throw new AssertionError("Expected identical pause times to be rejected");
+        } catch (IllegalArgumentException expected) {
+            // Expected input rejection.
+        }
+    }
+
+    private static void testWeekendPause() {
+        LocalDateTime friday = LocalDateTime.of(2026, 12, 18, 12, 0);
+        LocalDateTime saturday = LocalDateTime.of(2026, 12, 19, 12, 0);
+        LocalDateTime sunday = LocalDateTime.of(2026, 12, 20, 12, 0);
+        LocalDateTime monday = LocalDateTime.of(2026, 12, 21, 12, 0);
+        assertTrue(SlackPause.isWeekend(saturday.toLocalDate()), "Saturday is a weekend");
+        assertTrue(SlackPause.isWeekend(sunday.toLocalDate()), "Sunday is a weekend");
+        assertFalse(SlackPause.isWeekend(friday.toLocalDate()), "Friday is not a weekend");
+        assertFalse(SlackPause.isWeekend(monday.toLocalDate()), "Monday is not a weekend");
+
+        assertTrue(Mouser.isSlackPaused(null, true, saturday), "Weekend-only pause");
+        assertFalse(Mouser.isSlackPaused(null, false, saturday), "Weekend pause is optional");
+
+        SlackPause overnight = new SlackPause(LocalTime.of(18, 0), LocalTime.of(8, 0));
+        assertTrue(Mouser.isSlackPaused(overnight, true, monday.withHour(3)), "Time window wins on weekday");
+        assertFalse(Mouser.isSlackPaused(overnight, true, monday), "Neither condition pauses on Monday noon");
+        assertEquals("weekend", Mouser.slackPauseReason(overnight, true, saturday), "Weekend takes precedence in logs");
     }
 
     private static void assertDateTimeParseFailure(String value) {

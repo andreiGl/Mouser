@@ -1,4 +1,5 @@
 import java.awt.*;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -22,10 +23,19 @@ public class Mouser {
     }
 
     public static void process(String stop, String vpnHost) throws Exception {
-        process(stop, vpnHost, false, null);
+        process(stop, vpnHost, false, null, null, false);
     }
 
     static void process(String stop, String vpnHost, boolean nativeActivity, Integer idleSeconds) throws Exception {
+        process(stop, vpnHost, nativeActivity, idleSeconds, null, false);
+    }
+
+    static void process(String stop, String vpnHost, boolean nativeActivity, Integer idleSeconds, SlackPause slackPause) throws Exception {
+        process(stop, vpnHost, nativeActivity, idleSeconds, slackPause, false);
+    }
+
+    static void process(String stop, String vpnHost, boolean nativeActivity, Integer idleSeconds,
+                        SlackPause slackPause, boolean slackOffWeekends) throws Exception {
         LocalTime stopTime = stop != null ? getStopTime(stop) : null;
         String os = System.getProperty("os.name").toLowerCase();
         boolean isMac = os.contains("mac");
@@ -63,7 +73,17 @@ public class Mouser {
             long nextPingNanos = System.nanoTime();
             long nextNativeActivityNanos = System.nanoTime();
             boolean nativePauseLogged = false;
+            boolean slackPauseLogged = false;
             while (!shouldStop(stopTime)) {
+                LocalDateTime now = LocalDateTime.now();
+                boolean slackPaused = isSlackPaused(slackPause, slackOffWeekends, now);
+                if (slackPaused && !slackPauseLogged) {
+                    System.out.println("Slack activity paused for " + slackPauseReason(slackPause, slackOffWeekends, now) + ".");
+                    slackPauseLogged = true;
+                } else if (!slackPaused && slackPauseLogged) {
+                    System.out.println("Slack activity resumed after the scheduled pause.");
+                    slackPauseLogged = false;
+                }
                 if (isMac && vpnHost != null && System.nanoTime() >= nextPingNanos) {
                     long pingWait = delayBeforeStop(stopTime, LocalTime.now(), PING_WAIT_LIMIT_MILLIS);
                     pingVpnHost(vpnHost, pingWait);
@@ -75,7 +95,7 @@ public class Mouser {
                 long cycleDelayMillis;
                 if (nativeActivity) {
                     cycleDelayMillis = NATIVE_CHECK_DELAY_MILLIS;
-                    if (System.nanoTime() >= nextNativeActivityNanos) {
+                    if (!slackPaused && System.nanoTime() >= nextNativeActivityNanos) {
                         nextNativeActivityNanos = System.nanoTime() + NATIVE_ACTIVITY_INTERVAL_NANOS;
                         try {
                             if (NativeActivity.isLocked()) {
@@ -96,16 +116,20 @@ public class Mouser {
                             System.out.println("Native activity error: " + ex.getMessage());
                         }
                     }
-                    long nativeDelayMillis = Math.max(0,
-                            TimeUnit.NANOSECONDS.toMillis(nextNativeActivityNanos - System.nanoTime()));
-                    cycleDelayMillis = Math.min(cycleDelayMillis, nativeDelayMillis);
-                } else {
-                    Point p = getPointerLocation(stopTime);
-                    if (p == null) {
-                        break;
+                    if (!slackPaused) {
+                        long nativeDelayMillis = Math.max(0,
+                                TimeUnit.NANOSECONDS.toMillis(nextNativeActivityNanos - System.nanoTime()));
+                        cycleDelayMillis = Math.min(cycleDelayMillis, nativeDelayMillis);
                     }
-                    moveMouseSafely(r, p, direction);
-                    direction *= -1;
+                } else {
+                    if (!slackPaused) {
+                        Point p = getPointerLocation(stopTime);
+                        if (p == null) {
+                            break;
+                        }
+                        moveMouseSafely(r, p, direction);
+                        direction *= -1;
+                    }
                     cycleDelayMillis = ACTIVITY_DELAY_MILLIS;
                 }
                 if (isMac && vpnHost != null) {
@@ -224,6 +248,18 @@ public class Mouser {
     }
 
     // Cap each wait so the loop can enforce the requested stop time.
+    static boolean isSlackPaused(SlackPause slackPause, boolean slackOffWeekends, LocalDateTime now) {
+        return (slackOffWeekends && SlackPause.isWeekend(now.toLocalDate()))
+                || (slackPause != null && slackPause.isPaused(now.toLocalTime()));
+    }
+
+    static String slackPauseReason(SlackPause slackPause, boolean slackOffWeekends, LocalDateTime now) {
+        if (slackOffWeekends && SlackPause.isWeekend(now.toLocalDate())) {
+            return "weekend";
+        }
+        return slackPause.describe();
+    }
+
     static long delayBeforeStop(LocalTime stopTime, LocalTime now, long preferredDelay) {
         if (stopTime == null) {
             return preferredDelay;
@@ -283,6 +319,9 @@ public class Mouser {
         try {
             String stop = null;
             String vpnHost = null;
+            LocalTime slackOffFrom = null;
+            LocalTime slackOffUntil = null;
+            boolean slackOffWeekends = false;
             boolean nativeActivity = false;
             Integer idleSeconds = null;
             for (int i = 0; i < args.length; i++) {
@@ -291,6 +330,18 @@ public class Mouser {
                         throw new IllegalArgumentException("Missing host after --vpn-host.");
                     }
                     vpnHost = args[i];
+                } else if ("--slack-off-from".equals(args[i])) {
+                    if (++i >= args.length) {
+                        throw new IllegalArgumentException("Missing value after --slack-off-from.");
+                    }
+                    slackOffFrom = LocalTime.parse(args[i]);
+                } else if ("--slack-off-until".equals(args[i])) {
+                    if (++i >= args.length) {
+                        throw new IllegalArgumentException("Missing value after --slack-off-until.");
+                    }
+                    slackOffUntil = LocalTime.parse(args[i]);
+                } else if ("--slack-off-weekends".equals(args[i])) {
+                    slackOffWeekends = true;
                 } else if ("--native-activity".equals(args[i])) {
                     nativeActivity = true;
                 } else if ("--idle-seconds".equals(args[i])) {
@@ -316,7 +367,11 @@ public class Mouser {
             if (idleSeconds != null && !nativeActivity) {
                 throw new IllegalArgumentException("The --idle-seconds option requires --native-activity.");
             }
-            Mouser.process(stop, vpnHost, nativeActivity, idleSeconds);
+            if ((slackOffFrom == null) != (slackOffUntil == null)) {
+                throw new IllegalArgumentException("Provide both --slack-off-from and --slack-off-until.");
+            }
+            SlackPause slackPause = slackOffFrom == null ? null : new SlackPause(slackOffFrom, slackOffUntil);
+            Mouser.process(stop, vpnHost, nativeActivity, idleSeconds, slackPause, slackOffWeekends);
         } catch (DateTimeParseException | IllegalArgumentException ex) {
             System.out.println(ex.getMessage());
             printUsage();
@@ -328,8 +383,10 @@ public class Mouser {
     }
 
     private static void printUsage() {
-        System.out.println("Usage: java -jar Mouser.jar [stopTime] [--vpn-host host] [--native-activity] [--idle-seconds N]");
-        System.out.println("The stopTime format is HH:mm, for example: 14:28");
-        System.out.println("The --idle-seconds option requires --native-activity.");
+        System.out.println("Usage: java -jar Mouser.jar [stopTime] [--vpn-host host] [--native-activity]");
+        System.out.println("Options: --idle-seconds N and --slack-off-weekends");
+        System.out.println("Pause interval: --slack-off-from HH:mm --slack-off-until HH:mm");
+        System.out.println("Time format is HH:mm, for example: 14:28.");
+        System.out.println("The --idle-seconds option requires --native-activity. Provide both Slack pause times.");
     }
 }

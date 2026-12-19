@@ -71,6 +71,24 @@ The helper reads lock-screen state and input idle time without capturing input c
 
 `MouserNativeHelper` has its own code identity. Grant macOS permission to post events if requested. Permission granted to another application or helper does not automatically authorize this helper. Missing permissions, helper files, or commands produce an error rather than a false success.
 
+## Schedule Slack activity
+
+Use `--slack-off-from HH:mm --slack-off-until HH:mm` to pause Slack-related desktop activity during one daily interval. Provide both times. The start is inclusive and the end is exclusive. Times use the local clock and 24-hour `HH:mm` format.
+
+```bash
+java -jar Mouser.jar --native-activity --slack-off-from 18:00 --slack-off-until 08:00
+```
+
+This example pauses Slack activity from 18:00 to 08:00 the next morning. It resumes at 08:00. Identical start and end times are rejected as ambiguous. The existing `stopTime` argument is separate from the pause interval.
+
+Use `--slack-off-weekends` to pause Slack activity throughout Saturday and Sunday. It can be used alone or with a time interval. If both are supplied, Slack activity pauses when either condition applies.
+
+```bash
+java -jar Mouser.jar --vpn-host 10.0.0.1 --native-activity --slack-off-from 18:00 --slack-off-until 08:00 --slack-off-weekends
+```
+
+During a pause, Mouser suppresses native helper activity and default mouse movement. VPN pings and `caffeinate` continue. Mouser logs when Slack activity pauses and when it resumes. Without these options, no scheduled pause applies.
+
 ## Choose a VPN target
 
 Select a host whose packets use the VPN tunnel. A host that responds to ping does not necessarily use the VPN. Public addresses often bypass the tunnel on a split-tunnel connection.
@@ -118,8 +136,8 @@ Build the arm64 native helper with the Swift compiler that macOS provides, then 
 ```bash
 swiftc -target arm64-apple-macos12.0 native/MouserNativeHelper.swift -o MouserNativeHelper
 codesign --sign - --identifier ca.glotov.mouser.nativehelper MouserNativeHelper
-javac --release 17 -d out src/Mouser.java src/NativeActivity.java
-jar cfm Mouser.jar out/MANIFEST.MF -C out Mouser.class -C out NativeActivity.class
+javac --release 17 -d out src/Mouser.java src/NativeActivity.java src/SlackPause.java
+jar cfm Mouser.jar out/MANIFEST.MF -C out Mouser.class -C out NativeActivity.class -C out SlackPause.class
 ```
 
 Use `./test/run-tests.sh` to build the helper and Java artifacts before running the tests.
@@ -132,4 +150,10 @@ Unit tests use the compiled helper for read-only checks. The lifecycle test uses
 
 ```bash
 ./test/run-tests.sh
+```
+
+Schedule tests check midnight and weekend boundaries. Process tests verify VPN pings and cleanup while Slack activity is paused. If Mouser is already using its current helper build, preserve that executable during tests instead of rebuilding it:
+
+```bash
+MOUSER_SKIP_NATIVE_BUILD=1 ./test/run-tests.sh
 ```
