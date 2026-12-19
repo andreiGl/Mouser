@@ -69,7 +69,24 @@ java -jar Mouser.jar --vpn-host 10.0.0.1 --native-activity --idle-seconds 300
 
 The helper reads lock-screen state and input idle time without capturing input content. A locked screen suppresses native activity until it becomes unlocked. VPN pings continue independently.
 
-`MouserNativeHelper` has its own code identity. Grant macOS permission to post events if requested. Permission granted to another application or helper does not automatically authorize this helper. Missing permissions, helper files, or commands produce an error rather than a false success.
+`MouserNativeHelper` has its own code identity. Missing permissions, helper files, or commands produce an error rather than a false success.
+
+On macOS 27.3 or later, macOS reserves Accessibility for assistive applications. Native mode uses **System & App Protection Override** instead:
+
+1. Open **System Settings > Privacy & Security > System & App Protection Override**.
+2. Click `+` and select `MouserNativeHelper` beside this JAR.
+3. Select **Override System Protections**, not **Choose Apps**, because Mouser posts input events to the whole system.
+4. Use `+` to add the application that runs your terminal, such as **iTerm** or **Terminal**.
+5. Grant that terminal application the same override.
+6. Run this command in the terminal that will start Mouser:
+
+```bash
+./MouserNativeHelper check-access
+```
+
+If the command prints `granted`, start Mouser in that terminal. Each terminal application needs its own override.
+
+On earlier macOS versions, grant Accessibility permission to the helper when macOS requests it.
 
 ## Schedule Slack activity
 
