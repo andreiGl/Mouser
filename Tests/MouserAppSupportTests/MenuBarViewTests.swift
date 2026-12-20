@@ -36,8 +36,8 @@ final class MenuBarViewTests: XCTestCase {
         return result
     }
 
-    private func bitmap(from image: NSImage) throws -> NSBitmapImageRep {
-        let side = 32
+    private func bitmap(from image: NSImage, scale: Int = 8) throws -> NSBitmapImageRep {
+        let side = 18 * scale
         let bitmap = try XCTUnwrap(
             NSBitmapImageRep(
                 bitmapDataPlanes: nil,
@@ -69,30 +69,98 @@ final class MenuBarViewTests: XCTestCase {
         return bitmap
     }
 
+    private func color(
+        in bitmap: NSBitmapImageRep,
+        at point: NSPoint,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws -> NSColor {
+        let scale = CGFloat(bitmap.pixelsWide) / 18
+        let x = min(max(Int((point.x * scale).rounded()), 0), bitmap.pixelsWide - 1)
+        let y = min(max(Int(((18 - point.y) * scale).rounded()), 0), bitmap.pixelsHigh - 1)
+        return try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), file: file, line: line)
+    }
+
     private func assertPixel(
         in bitmap: NSBitmapImageRep,
-        x: Int,
-        y: Int,
+        at point: NSPoint,
         is expected: NSColor,
         _ sample: String,
         file: StaticString = #filePath,
         line: UInt = #line
     ) throws {
-        let actual = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), file: file, line: line)
+        let actual = try color(in: bitmap, at: point, file: file, line: line)
         let expected = try XCTUnwrap(expected.usingColorSpace(.deviceRGB), file: file, line: line)
-        XCTAssertEqual(actual, expected, sample, file: file, line: line)
+        XCTAssertEqual(actual.redComponent, expected.redComponent, accuracy: 0.06, sample, file: file, line: line)
+        XCTAssertEqual(actual.greenComponent, expected.greenComponent, accuracy: 0.06, sample, file: file, line: line)
+        XCTAssertEqual(actual.blueComponent, expected.blueComponent, accuracy: 0.06, sample, file: file, line: line)
+        XCTAssertEqual(actual.alphaComponent, 1, accuracy: 0.06, sample, file: file, line: line)
     }
 
-    private func assertTwoToneImage(
-        _ image: NSImage,
-        outer: NSColor,
-        center: NSColor,
+    private func assertTransparent(
+        in bitmap: NSBitmapImageRep,
+        at point: NSPoint,
+        _ sample: String,
         file: StaticString = #filePath,
         line: UInt = #line
     ) throws {
+        let actual = try color(in: bitmap, at: point, file: file, line: line)
+        XCTAssertEqual(actual.alphaComponent, 0, accuracy: 0.02, sample, file: file, line: line)
+    }
+
+    private func assertMouseImage(
+        _ image: NSImage,
+        statusColor: NSColor,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        XCTAssertEqual(image.size, NSSize(width: 18, height: 18), file: file, line: line)
         let bitmap = try bitmap(from: image)
-        try assertPixel(in: bitmap, x: 16, y: 4, is: outer, "Outer ring color", file: file, line: line)
-        try assertPixel(in: bitmap, x: 16, y: 16, is: center, "Center color", file: file, line: line)
+        let scale = CGFloat(bitmap.pixelsWide) / 18
+        let indicatorCenter = NSPoint(x: 10.1 * scale, y: (18 - 9.7) * scale)
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                let distance = hypot(CGFloat(x) - indicatorCenter.x, CGFloat(y) - indicatorCenter.y)
+                if distance > 3.2 * scale, let actual = bitmap.colorAt(x: x, y: y),
+                   actual.alphaComponent > 0.1 {
+                    XCTAssertEqual(actual.redComponent, 1, accuracy: 0.06, "White artwork")
+                    XCTAssertEqual(actual.greenComponent, 1, accuracy: 0.06, "White artwork")
+                    XCTAssertEqual(actual.blueComponent, 1, accuracy: 0.06, "White artwork")
+                }
+            }
+        }
+        try assertPixel(in: bitmap, at: NSPoint(x: 10.1, y: 9.7), is: statusColor, "Palm indicator")
+        var visiblePixels = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                if let actual = bitmap.colorAt(x: x, y: y), actual.alphaComponent > 0.1 {
+                    visiblePixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(visiblePixels, 100, file: file, line: line)
+    }
+
+    func testStatusImageUsesUserArtworkAndOneStatusColor() throws {
+        let view = MenuBarView()
+        _ = render(EngineState(settings: try appTestSettings()), into: view)
+
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGreen)
+        let bitmap = try bitmap(from: view.statusItemImage, scale: 1)
+        for point in [
+            NSPoint(x: 0.1, y: 0.1), NSPoint(x: 17.9, y: 0.1),
+            NSPoint(x: 0.1, y: 17.9), NSPoint(x: 17.9, y: 17.9)
+        ] {
+            try assertTransparent(in: bitmap, at: point, "Artwork must leave its corners transparent")
+        }
+    }
+
+    func testStatusImageKeepsPalmInteriorTransparentAt18Pixels() throws {
+        let view = MenuBarView()
+        _ = render(EngineState(settings: try appTestSettings()), into: view)
+
+        let bitmap = try bitmap(from: view.statusItemImage, scale: 1)
+        try assertTransparent(in: bitmap, at: NSPoint(x: 10.0, y: 6.0), "Palm interior")
     }
 
     func testMenuContainsRequiredActionsCommandQAndNoProductionStatusItem() {
@@ -112,26 +180,26 @@ final class MenuBarViewTests: XCTestCase {
         XCTAssertFalse(titles.contains("Mouser is running"))
     }
 
-    func testDisabledStatusImageUsesGreyCirclesAndSavedIntentLabel() throws {
+    func testDisabledStatusImageUsesGreyMouseOutlineAndSavedIntentLabel() throws {
         let view = MenuBarView()
         let presentation = render(EngineState(), into: view)
 
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.runtimeText))
         XCTAssertFalse(view.statusItemAccessibilityLabel.contains("Mouser: enabled"))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGray, center: .systemGray)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGray)
     }
 
-    func testEnabledWithoutCallUsesGreenOuterGreyCenterAndNoCallLabel() throws {
+    func testEnabledWithoutCallUsesGreenArtworkAndNoCallLabel() throws {
         let view = MenuBarView()
         let presentation = render(EngineState(settings: try appTestSettings()), into: view)
 
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.runtimeText))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains("No activity call yet"))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.activityHelpText))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGreen, center: .systemGray)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGreen)
     }
 
-    func testPermittedPostedCallUsesGreenCenterAndDeliveryUnconfirmedLabel() throws {
+    func testPermittedPostedCallUsesGreenMouseAndDeliveryUnconfirmedLabel() throws {
         var state = EngineState(settings: try appTestSettings())
         state.lastNativeActionResult = .posted(at: appTestDate())
         let view = MenuBarView()
@@ -142,10 +210,10 @@ final class MenuBarViewTests: XCTestCase {
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.activityHelpText))
         XCTAssertFalse(view.statusItemAccessibilityLabel.contains("event delivered"))
         XCTAssertFalse(view.statusItemAccessibilityLabel.contains("Slack active"))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGreen, center: .systemGreen)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGreen)
     }
 
-    func testPauseAndBlockedStatesUseAmberOuterGreyCenterAndMeaningLabels() throws {
+    func testPauseAndBlockedStatesUseAmberArtworkAndMeaningLabels() throws {
         let cases: [(ActivityPauseReason, String)] = [
             (.dailySlackInterval, "Slack activity paused: daily interval"),
             (.slackWeekend, "Slack activity paused: weekend"),
@@ -163,11 +231,11 @@ final class MenuBarViewTests: XCTestCase {
             XCTAssertEqual(presentation.activityText, expectedText)
             XCTAssertTrue(view.statusItemAccessibilityLabel.contains("Mouser: enabled"), expectedText)
             XCTAssertTrue(view.statusItemAccessibilityLabel.contains(expectedText))
-            try assertTwoToneImage(view.statusItemImage, outer: .systemOrange, center: .systemGray)
+            try assertMouseImage(view.statusItemImage, statusColor: .systemOrange)
         }
     }
 
-    func testNativeErrorUsesRedCirclesAndActualErrorLabel() throws {
+    func testNativeErrorUsesRedMouseIconAndActualErrorLabel() throws {
         var state = EngineState(settings: try appTestSettings())
         state.nativeActionError = .nativeFailure("post failed")
         state.lastNativeActionResult = .posted(at: appTestDate())
@@ -177,10 +245,10 @@ final class MenuBarViewTests: XCTestCase {
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains("Mouser: enabled"))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains("post failed"))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.activityHelpText))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemRed, center: .systemRed)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemRed)
     }
 
-    func testPersistenceSleepAndVPNErrorsUseRedOuterGreyCenterAndErrorText() throws {
+    func testPersistenceSleepAndVPNErrorsUseRedArtworkAndErrorText() throws {
         var persistenceState = EngineState(settings: try appTestSettings())
         persistenceState.persistenceError = .saveFailed("disk full")
         var sleepState = EngineState(settings: try appTestSettings())
@@ -198,11 +266,11 @@ final class MenuBarViewTests: XCTestCase {
 
             XCTAssertTrue(view.statusItemAccessibilityLabel.contains("Mouser: enabled"))
             XCTAssertTrue(view.statusItemAccessibilityLabel.contains(expectedText))
-            try assertTwoToneImage(view.statusItemImage, outer: .systemRed, center: .systemGray)
+            try assertMouseImage(view.statusItemImage, statusColor: .systemRed)
         }
     }
 
-    func testSuppressedCallUsesGreyCenterAndRetainsDeliveryDisclaimer() throws {
+    func testSuppressedCallUsesGreenArtworkAndRetainsDeliveryDisclaimer() throws {
         var state = EngineState(settings: try appTestSettings())
         state.lastNativeActionResult = .suppressed(reason: "manual suppression")
         let view = MenuBarView()
@@ -211,17 +279,17 @@ final class MenuBarViewTests: XCTestCase {
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains("Mouser: enabled"))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains("Last activity result: manual suppression"))
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(presentation.activityHelpText))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGreen, center: .systemGray)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGreen)
     }
 
-    func testDisabledAndShutdownUseGreyCenterDespiteOlderPostedCall() throws {
+    func testDisabledAndShutdownUseGreyMouseDespiteOlderPostedCall() throws {
         let view = MenuBarView()
         var state = EngineState(settings: try appTestSettings(isEnabled: false))
         state.lastNativeActionResult = .posted(at: appTestDate())
         let disabled = render(state, into: view)
 
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(disabled.runtimeText))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGray, center: .systemGray)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGray)
 
         state.settings = try appTestSettings()
         state.isShutdown = true
@@ -230,10 +298,10 @@ final class MenuBarViewTests: XCTestCase {
 
         XCTAssertTrue(view.statusItemAccessibilityLabel.contains(shutdown.runtimeText))
         XCTAssertFalse(view.statusItemAccessibilityLabel.contains("Mouser: enabled"))
-        try assertTwoToneImage(view.statusItemImage, outer: .systemGray, center: .systemGray)
+        try assertMouseImage(view.statusItemImage, statusColor: .systemGray)
     }
 
-    func testRuntimeMenuItemReceivesTheTwoToneStatusImage() throws {
+    func testRuntimeMenuItemReceivesTheMouseStatusImage() throws {
         let view = MenuBarView()
         let runtimeItem = try XCTUnwrap(view.menu.items.first { $0.title == "Mouser: disabled" })
         _ = render(EngineState(settings: try appTestSettings()), into: view)
@@ -241,7 +309,7 @@ final class MenuBarViewTests: XCTestCase {
         let image = try XCTUnwrap(runtimeItem.image)
 
         XCTAssertTrue(image === view.statusItemImage)
-        try assertTwoToneImage(image, outer: .systemGreen, center: .systemGray)
+        try assertMouseImage(image, statusColor: .systemGreen)
     }
 
     private func setValidPopoverDraft(
@@ -354,6 +422,66 @@ final class MenuBarViewTests: XCTestCase {
         XCTAssertTrue(controls.settingsView.isHidden)
         XCTAssertEqual(harness.engine.appliedSettings, [])
         XCTAssertEqual(harness.engine.enabledValues, [])
+    }
+
+    func testPopoverStatusFooterUsesBundleVersionAndAccessibleAuthorAction() throws {
+        let harness = PopoverHarness()
+        let controls = harness.controller
+        let metadataVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+
+        XCTAssertEqual(
+            controls.versionLabel.stringValue,
+            AppSupportConfiguration.statusVersionText(metadataVersion)
+        )
+        XCTAssertEqual(AppSupportConfiguration.statusVersionText(nil), "Version development")
+        XCTAssertEqual(AppSupportConfiguration.statusVersionText(""), "Version development")
+        XCTAssertEqual(controls.authorLinkButton.title, "Made by Andrei Glotov")
+        XCTAssertEqual(controls.versionLabel.font?.pointSize, NSFont.smallSystemFontSize)
+        XCTAssertEqual(controls.authorLinkButton.font?.pointSize, NSFont.smallSystemFontSize)
+        XCTAssertEqual(controls.authorLinkButton.accessibilityTitle(), "Made by Andrei Glotov")
+        XCTAssertFalse(controls.authorLinkButton.accessibilityHelp()?.isEmpty ?? true)
+        XCTAssertEqual(controls.authorLinkButton.toolTip, "https://github.com/andreiGl")
+        XCTAssertTrue(controls.statusFooterView.isDescendant(of: controls.statusView))
+        XCTAssertFalse(controls.statusFooterView.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(controls.authorLinkButton.isEnabled)
+        XCTAssertFalse(controls.authorLinkButton.refusesFirstResponder)
+        XCTAssertTrue(controls.authorLinkButton.target === harness.controllerHarness.controller)
+        XCTAssertEqual(controls.authorLinkButton.action, #selector(MouserAppController.openAuthorProfile))
+
+        controls.authorLinkButton.performClick(nil)
+
+        XCTAssertEqual(harness.urlOpener.openedURLs.map(\.absoluteString), ["https://github.com/andreiGl"])
+        XCTAssertEqual(harness.log.values, ["open"])
+        assertNoPopoverEngineWrite(harness)
+    }
+
+    func testPopoverFooterContributesToSizeAndSurvivesRendersWithoutDraftChanges() throws {
+        let harness = PopoverHarness()
+        let controls = harness.controller
+        controls.showSettings()
+        setValidPopoverDraft(harness)
+        controls.vpnHostErrorLabel.stringValue = "draft host error"
+        let draftHost = controls.vpnHostField.stringValue
+        let draftIdle = controls.idleThresholdField.stringValue
+        let draftDaily = controls.dailyStartField.stringValue
+        let versionText = controls.versionLabel.stringValue
+        controls.showStatus()
+
+        for state in [EngineState(), EngineState(settings: try appTestSettings())] {
+            let presentation = AppPresentation.make(state: state, eventAccess: nil, cleanupIssues: [:])
+            controls.render(presentation, statusItemImage: NSImage(), isEnabled: state.settings.isEnabled)
+
+            XCTAssertEqual(controls.preferredContentSize, measuredPopoverSize(controls))
+            XCTAssertGreaterThan(controls.statusFooterView.fittingSize.width, 0)
+            XCTAssertGreaterThan(controls.statusFooterView.fittingSize.height, 0)
+            XCTAssertFalse(controls.statusFooterView.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(controls.versionLabel.stringValue, versionText)
+        }
+        XCTAssertEqual(controls.vpnHostField.stringValue, draftHost)
+        XCTAssertEqual(controls.idleThresholdField.stringValue, draftIdle)
+        XCTAssertEqual(controls.dailyStartField.stringValue, draftDaily)
+        XCTAssertEqual(controls.vpnHostErrorLabel.stringValue, "draft host error")
+        assertNoPopoverEngineWrite(harness)
     }
 
     func testPopoverStatusShowsSavedIntentIconAndFactualSections() throws {
@@ -1573,8 +1701,7 @@ final class MenuBarViewTests: XCTestCase {
             }.get()
             try withDrawingAppearance(appearance) {
                 Result {
-                    try assertPixel(in: bitmap, x: 16, y: 4, is: .systemGray, "\(appearance.name) outer")
-                    try assertPixel(in: bitmap, x: 16, y: 16, is: .systemGray, "\(appearance.name) center")
+                    try assertMouseImage(view.statusItemImage, statusColor: .systemGray)
                 }
             }.get()
         }

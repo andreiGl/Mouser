@@ -162,6 +162,20 @@ final class MouserAppControllerTests: XCTestCase {
         XCTAssertNil(harness.menuBarView.privacySettingsFailureText)
     }
 
+    func testAuthorProfileUsesExactURLWithoutEngineOrSettingsChanges() {
+        let harness = ControllerHarness()
+
+        harness.controller.openAuthorProfile()
+
+        XCTAssertEqual(harness.urlOpener.openedURLs.map(\.absoluteString), ["https://github.com/andreiGl"])
+        XCTAssertEqual(harness.log.values, ["open"])
+        XCTAssertEqual(harness.engine.enabledValues, [])
+        XCTAssertEqual(harness.engine.appliedSettings, [])
+        XCTAssertEqual(harness.engine.restoreCount, 0)
+        XCTAssertEqual(harness.engine.reconcileCount, 0)
+        XCTAssertNil(harness.menuBarView.privacySettingsFailureText)
+    }
+
     func testPrivacySettingsFailureStoresManualInstructionsInMenuModelWithoutReportingSuccess() {
         let harness = ControllerHarness()
         harness.urlOpener.result = false

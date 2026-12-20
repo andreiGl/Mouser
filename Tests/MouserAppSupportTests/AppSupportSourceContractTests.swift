@@ -57,6 +57,36 @@ final class AppSupportSourceContractTests: XCTestCase {
         }
     }
 
+    func testStatusButtonUsesImageOnlyRenderingAndRetainsAccessibilityLabel() throws {
+        let productionSource = try source("Sources/MouserAppSupport/MouserAppSupport.swift")
+        let controllerStart = try XCTUnwrap(productionSource.range(of: "let controller = MouserAppController("))
+        let renderStart = try XCTUnwrap(
+            productionSource.range(of: "onRender: {", range: controllerStart.upperBound..<productionSource.endIndex)
+        )
+        let renderEnd = try XCTUnwrap(
+            productionSource.range(of: "onShowSettings:", range: renderStart.upperBound..<productionSource.endIndex)
+        )
+        let renderClosure = String(productionSource[renderStart.lowerBound..<renderEnd.lowerBound])
+        let imagePattern = #"weakStatusItem\?\.button\?\.image\s*=\s*menuBarView\.statusItemImage"#
+        let titlePattern = "weakStatusItem\\?\\.button\\?\\.title\\s*=\\s*\"\""
+        let labelPattern = #"weakStatusItem\?\.button\?\.setAccessibilityLabel\(menuBarView\.statusItemAccessibilityLabel\)"#
+
+        for pattern in [imagePattern, titlePattern, labelPattern] {
+            XCTAssertEqual(try matchCount(pattern, in: renderClosure), 1, pattern)
+        }
+        let image = try XCTUnwrap(renderClosure.range(of: "weakStatusItem?.button?.image ="))
+        let title = try XCTUnwrap(renderClosure.range(of: "weakStatusItem?.button?.title ="))
+        let label = try XCTUnwrap(renderClosure.range(of: "weakStatusItem?.button?.setAccessibilityLabel"))
+        XCTAssertLessThan(image.lowerBound, title.lowerBound)
+        XCTAssertLessThan(title.lowerBound, label.lowerBound)
+        XCTAssertEqual(
+            try matchCount("statusItem\\.button\\?\\.title\\s*=\\s*\"\"", in: productionSource),
+            1,
+            "Create the button without visible text."
+        )
+        XCTAssertFalse(productionSource.contains("statusItem.button?.title = \"Mouser\""))
+    }
+
     func testSettingsUsesOneTransientPopoverWithStrongContentAndNoWindowOwner() throws {
         let compositionSource = try source("Sources/MouserAppSupport/MouserAppSupport.swift")
 

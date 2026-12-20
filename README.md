@@ -1,5 +1,11 @@
 # Mouser
 
+## Idea and history
+
+Mouser began as a simple pixel-wiggle. It moved the pointer by one pixel to keep the Mac awake. That wiggle gave Mouser its name.
+
+`caffeinate` followed for stronger sleep prevention. VPN pings came next to help with disconnect timeouts. Slack's habit of going inactive led to native activity and pause schedules. Even a mouse needs time off.
+
 This repository contains the native Swift/AppKit app prototype. The native app is a local ad-hoc prototype. Do not install or distribute it.
 
 ## Native macOS app prototype
@@ -20,7 +26,8 @@ The script creates `$TMPDIR/mouser-build/Mouser.app`. It signs the bundle ad hoc
 
 On first launch without saved settings, Mouser stays disabled. Select `Enable Mouser` to start it. The app saves accepted settings in standard `UserDefaults` and restores them on later launches.
 
-The popover has Status and Settings sections. The outer circle is gray when disabled, green when enabled, orange when paused, and red on error. The center is gray when native activity is inactive, green after a posted call, and red on a native activity-call error. Status text repeats these states.
+The popover has Status and Settings sections. The menu bar and popover use an 18-point white image of user-provided original mouse artwork with a transparent background. A status-colored indicator appears in the empty palm area. Gray means disabled, green means enabled, orange means paused, and red means error. The menu bar hides the visible title and keeps the full accessibility label. Status text repeats these states.
+
 
 When enabled, the app attempts native activity immediately and then every 30 seconds. Each permitted attempt declares local user activity and posts a zero-delta `.mouseMoved` event at the current pointer. An activity call does not prove event delivery or Slack presence.
 
@@ -36,7 +43,7 @@ Settings validate a finite positive idle threshold and strict `HH:mm` pause time
 
 `Check Event Access` performs a read-only preflight. `Permission Access...` requests access without enabling Mouser. The privacy button opens System Settings without changing permissions. On the tested macOS 27.3 host, it opened `System Settings -> System & App Protection Override`. Users control any permission changes.
 
-The final automated result is 322 passing XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 117 `MouserAppSupportTests`. These automated results are separate from live observations.
+The final automated result is 331 passing XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 126 `MouserAppSupportTests`. These automated results are separate from live observations.
 
 The Phase 6 enable and VPN reports record native activity-call timestamps, an active `caffeinate` child with four AC-power assertions, and `Last ping exit: 0` for the configured VPN host. The VPN sample captured no in-flight ping process. These observations do not prove event delivery, Slack presence, VPN authentication, or VPN connectivity.
 
@@ -47,3 +54,9 @@ The app has ad-hoc signing, no notarization, and no permission-retention guarant
 The original Java CLI is maintained in its own [andreiGl/mouser-cli](https://github.com/andreiGl/mouser-cli) repository. It contains the Java sources, `Mouser.jar`, `MouserNativeHelper`, tests, and original releases.
 
 The native app does not require Java or those files.
+
+## License
+
+Mouser is available under the MIT License.
+
+See [LICENSE](LICENSE) for the copyright and permission terms.

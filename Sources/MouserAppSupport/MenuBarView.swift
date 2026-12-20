@@ -1,6 +1,15 @@
 import AppKit
 import MouserCore
 
+@MainActor
+private func loadMouseArtwork() -> NSImage {
+    guard let url = Bundle.module.url(forResource: "MouserMouseMask", withExtension: "png"),
+          let image = NSImage(contentsOf: url) else {
+        preconditionFailure("Mouser mouse artwork is missing from the bundled resources")
+    }
+    return image
+}
+
 private func resourceName(for resource: ManagedResource) -> String {
     switch resource {
     case .nativeActivity:
@@ -33,8 +42,10 @@ final class MenuBarView {
     private var cleanupItems: [ManagedResource: NSMenuItem] = [:]
     private(set) var renderedPresentation: AppPresentation?
     private(set) var privacySettingsFailureText: String?
+    private(set) var startupSettingsFailureText: String?
     private(set) var statusItemImage = NSImage()
     private(set) var statusItemAccessibilityLabel = ""
+    private let mouseArtwork = loadMouseArtwork()
 
     init() {
         enableMenuItem = NSMenuItem(title: "Enable Mouser", action: nil, keyEquivalent: "")
@@ -63,10 +74,12 @@ final class MenuBarView {
         _ presentation: AppPresentation,
         isEnabled: Bool,
         isShutdown: Bool,
-        privacySettingsFailureText: String?
+        privacySettingsFailureText: String?,
+        startupSettingsFailureText: String? = nil
     ) {
         renderedPresentation = presentation
         self.privacySettingsFailureText = privacySettingsFailureText
+        self.startupSettingsFailureText = startupSettingsFailureText
         statusItemImage = makeStatusImage(for: presentation)
         statusItemAccessibilityLabel = accessibilityLabel(for: presentation)
         runtimeItem.image = statusItemImage
@@ -95,31 +108,25 @@ final class MenuBarView {
     }
 
     private func makeStatusImage(for presentation: AppPresentation) -> NSImage {
-        let outerColor: NSColor
+        let statusColor: NSColor
         switch presentation.statusIndicator {
         case .disabled:
-            outerColor = .systemGray
+            statusColor = .systemGray
         case .enabled:
-            outerColor = .systemGreen
+            statusColor = .systemGreen
         case .paused:
-            outerColor = .systemOrange
+            statusColor = .systemOrange
         case .error:
-            outerColor = .systemRed
+            statusColor = .systemRed
         }
-        let centerColor: NSColor
-        switch presentation.nativeCallIndicator {
-        case .inactive:
-            centerColor = .systemGray
-        case .recent:
-            centerColor = .systemGreen
-        case .error:
-            centerColor = .systemRed
-        }
+        let artwork = mouseArtwork
         return NSImage(size: NSSize(width: 18, height: 18), flipped: false, drawingHandler: { rect in
-            outerColor.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-            centerColor.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 6, dy: 6)).fill()
+            artwork.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            NSColor.white.setFill()
+            rect.fill(using: .sourceAtop)
+            let radius = 3.0
+            statusColor.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 10.1 - radius, y: 9.7 - radius, width: radius * 2, height: radius * 2)).fill()
             return true
         })
     }
@@ -171,6 +178,9 @@ final class MenuPopoverViewController: NSViewController {
     let statusView = NSView()
     let settingsView = NSView()
     let titleLabel = NSTextField(labelWithString: "")
+    let versionLabel = NSTextField(labelWithString: "")
+    let authorLinkButton = NSButton()
+    let statusFooterView = NSStackView()
     let runtimeTextLabel = NSTextField(labelWithString: "")
     let statusImageView = NSImageView()
     let enableSwitch = NSSwitch()
@@ -209,6 +219,8 @@ final class MenuPopoverViewController: NSViewController {
     let permissionAccessButton = NSButton()
     let openPrivacySettingsButton = NSButton()
     let statusOpenPrivacySettingsButton = NSButton()
+    let startupSettingsButton = NSButton()
+    let startupSettingsFailureLabel = NSTextField(labelWithString: "")
     let vpnHostErrorLabel = NSTextField(labelWithString: "")
     let idleErrorLabel = NSTextField(labelWithString: "")
     let dailyPauseErrorLabel = NSTextField(labelWithString: "")
@@ -255,6 +267,22 @@ final class MenuPopoverViewController: NSViewController {
     private func configureControls() {
         titleLabel.stringValue = "Mouser"
         titleLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        versionLabel.stringValue = AppSupportConfiguration.statusVersionText(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        )
+        versionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        versionLabel.textColor = .secondaryLabelColor
+        versionLabel.setAccessibilityLabel(versionLabel.stringValue)
+        authorLinkButton.setButtonType(.momentaryPushIn)
+        authorLinkButton.title = "Made by Andrei Glotov"
+        authorLinkButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        authorLinkButton.isBordered = false
+        authorLinkButton.contentTintColor = .linkColor
+        authorLinkButton.target = appController
+        authorLinkButton.action = #selector(MouserAppController.openAuthorProfile)
+        authorLinkButton.setAccessibilityTitle("Made by Andrei Glotov")
+        authorLinkButton.setAccessibilityHelp("Open Andrei Glotov's GitHub profile")
+        authorLinkButton.toolTip = AppSupportConfiguration.authorProfileURLString
         activitySectionLabel.stringValue = "Activity"
         scheduleSectionLabel.stringValue = "Schedule"
         servicesSectionLabel.stringValue = "Services"
@@ -275,7 +303,7 @@ final class MenuPopoverViewController: NSViewController {
 
         statusImageView.imageScaling = .scaleProportionallyUpOrDown
         statusImageView.setAccessibilityHelp(
-            "Two circles show saved intent and native call state. Text gives the same information."
+            "The mouse icon shows saved intent and native call state. Text gives the same information."
         )
         enableSwitch.target = self
         enableSwitch.action = #selector(enabledSwitchDidChange)
@@ -299,6 +327,14 @@ final class MenuPopoverViewController: NSViewController {
         statusOpenPrivacySettingsButton.setAccessibilityHelp("Open System Settings to change event access")
         statusOpenPrivacySettingsButton.isHidden = true
         statusPrivacySettingsFailureLabel.isHidden = true
+        configureButton(
+            startupSettingsButton,
+            title: "Launch at Startup...",
+            action: #selector(openStartupSettings)
+        )
+        startupSettingsButton.setAccessibilityHelp("Open login item settings. You control automatic launch.")
+        startupSettingsButton.toolTip = "Open Login Items in System Settings"
+        startupSettingsFailureLabel.setAccessibilityHelp("Manual login item settings instructions")
         configureButton(quitButton, title: "Quit Mouser", action: #selector(quit))
         saveButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1b}"
@@ -335,7 +371,7 @@ final class MenuPopoverViewController: NSViewController {
             vpnCompletionTextLabel, eventAccessTextLabel, lastActivityTextLabel, activityHelpTextLabel,
             persistenceTextLabel, userActivityCleanupTextLabel, cleanupTextLabel, vpnHostErrorLabel, idleErrorLabel,
             dailyPauseErrorLabel, persistenceErrorLabel, saveStatusLabel, eventAccessLabel,
-            privacySettingsFailureLabel, statusPrivacySettingsFailureLabel
+            privacySettingsFailureLabel, statusPrivacySettingsFailureLabel, startupSettingsFailureLabel
         ] {
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
@@ -418,7 +454,17 @@ final class MenuPopoverViewController: NSViewController {
         for section in [activitySection, scheduleSection, servicesSection, permissionSection] {
             stack.addArrangedSubview(section)
         }
+        stack.addArrangedSubview(startupSettingsButton)
+        stack.addArrangedSubview(startupSettingsFailureLabel)
         stack.addArrangedSubview(quitButton)
+
+        statusFooterView.orientation = .horizontal
+        statusFooterView.alignment = .firstBaseline
+        statusFooterView.spacing = 8
+        statusFooterView.translatesAutoresizingMaskIntoConstraints = false
+        statusFooterView.addArrangedSubview(versionLabel)
+        statusFooterView.addArrangedSubview(authorLinkButton)
+        stack.addArrangedSubview(statusFooterView)
     }
 
     private func configureSection(_ section: NSStackView, views: [NSView]) {
@@ -497,6 +543,9 @@ final class MenuPopoverViewController: NSViewController {
         let instructions = appController.menuBarView.privacySettingsFailureText ?? ""
         statusPrivacySettingsFailureLabel.stringValue = instructions
         statusPrivacySettingsFailureLabel.isHidden = instructions.isEmpty
+        let startupInstructions = appController.menuBarView.startupSettingsFailureText ?? ""
+        startupSettingsFailureLabel.stringValue = startupInstructions
+        startupSettingsFailureLabel.isHidden = startupInstructions.isEmpty
         sleepTextLabel.stringValue = presentation.sleepText
         vpnTextLabel.stringValue = presentation.vpnText
         vpnCompletionTextLabel.stringValue = presentation.vpnCompletionText
@@ -542,11 +591,13 @@ final class MenuPopoverViewController: NSViewController {
         for label in [
             vpnCompletionTextLabel, persistenceTextLabel, userActivityCleanupTextLabel, cleanupTextLabel,
             vpnHostErrorLabel, idleErrorLabel, dailyPauseErrorLabel, persistenceErrorLabel,
-            saveStatusLabel, privacySettingsFailureLabel, statusPrivacySettingsFailureLabel
+            saveStatusLabel, privacySettingsFailureLabel, statusPrivacySettingsFailureLabel,
+            startupSettingsFailureLabel
         ] {
             label.isHidden = label.stringValue.isEmpty
         }
         let sectionView = selectedSection == .status ? statusView : settingsView
+        sectionView.layoutSubtreeIfNeeded()
         sectionView.layoutSubtreeIfNeeded()
         let height = sectionControl.fittingSize.height + sectionView.fittingSize.height + 44
         let size = NSSize(width: 420, height: height)
@@ -689,6 +740,14 @@ final class MenuPopoverViewController: NSViewController {
         privacySettingsFailureLabel.stringValue = instructions
         statusPrivacySettingsFailureLabel.stringValue = instructions
         statusPrivacySettingsFailureLabel.isHidden = instructions.isEmpty
+        updateContentSize()
+    }
+
+    @objc func openStartupSettings() {
+        appController.openStartupSettings()
+        let instructions = appController.menuBarView.startupSettingsFailureText ?? ""
+        startupSettingsFailureLabel.stringValue = instructions
+        startupSettingsFailureLabel.isHidden = instructions.isEmpty
         updateContentSize()
     }
 

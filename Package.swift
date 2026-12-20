@@ -20,7 +20,10 @@ let package = Package(
         ),
         .target(
             name: "MouserAppSupport",
-            dependencies: ["MouserCore", "MouserPlatform"]
+            dependencies: ["MouserCore", "MouserPlatform"],
+            resources: [
+                .process("Resources")
+            ]
         ),
         .executableTarget(
             name: "MouserApp",

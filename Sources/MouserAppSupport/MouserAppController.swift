@@ -18,6 +18,7 @@ final class MouserAppController: NSObject {
     private var eventAccessResultSequence: UInt64?
     private var eventAccessKind = EventAccessKind.preflight
     private var privacySettingsFailureText: String?
+    private var startupSettingsFailureText: String?
     private var didStart = false
     private var didQuit = false
     private var shutdownCompleted = false
@@ -121,6 +122,23 @@ final class MouserAppController: NSObject {
         render()
     }
 
+    @objc func openAuthorProfile() {
+        guard let url = URL(string: AppSupportConfiguration.authorProfileURLString) else {
+            return
+        }
+        _ = urlOpener.open(url)
+    }
+
+    @objc func openStartupSettings() {
+        guard let url = URL(string: AppSupportConfiguration.startupSettingsURLString) else {
+            startupSettingsFailureText = AppSupportConfiguration.startupSettingsManualInstructions
+            render()
+            return
+        }
+        startupSettingsFailureText = urlOpener.open(url) ? nil : AppSupportConfiguration.startupSettingsManualInstructions
+        render()
+    }
+
     @objc func showSettings() {
         onShowSettings()
     }
@@ -173,7 +191,8 @@ final class MouserAppController: NSObject {
             presentation,
             isEnabled: engine.state.settings.isEnabled,
             isShutdown: engine.state.isShutdown,
-            privacySettingsFailureText: privacySettingsFailureText
+            privacySettingsFailureText: privacySettingsFailureText,
+            startupSettingsFailureText: startupSettingsFailureText
         )
         onRender()
     }

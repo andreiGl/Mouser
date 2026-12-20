@@ -5,9 +5,29 @@ import MouserPlatform
 // The URL comes from AlwaysJiggle v1.1.8 src/main/index.ts:292.
 enum AppSupportConfiguration {
     static let privacySettingsURLString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    static let authorProfileURLString = "https://github.com/andreiGl"
+    static var startupSettingsURLString: String {
+        if #available(macOS 13.0, *) {
+            return "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+        }
+        return "x-apple.systempreferences:com.apple.preferences.users?LoginItems"
+    }
+    static var startupSettingsManualInstructions: String {
+        if #available(macOS 13.0, *) {
+            return "Open System Settings > General > Login Items. Add Mouser yourself."
+        }
+        return "Open System Preferences > Users & Groups > Login Items. Add Mouser yourself."
+    }
     static let privacySettingsManualInstructions = """
         Open System Settings > Privacy & Security > Accessibility. On macOS 27.0-27.2, open Device Control and Data Access. On macOS 27.3 and later, open Privacy & Security > System & App Protection Override. Add Mouser and choose Override System Protections if macOS requires it. You control any security change.
         """
+
+    static func statusVersionText(_ shortVersion: String?) -> String {
+        guard let shortVersion, !shortVersion.isEmpty else {
+            return "Version development"
+        }
+        return "Version \(shortVersion)"
+    }
 }
 
 @MainActor
@@ -93,6 +113,7 @@ private final class MouserApplicationDelegate: NSObject, NSApplicationDelegate {
                     isEnabled: engine.state.settings.isEnabled
                 )
                 weakStatusItem?.button?.image = menuBarView.statusItemImage
+                weakStatusItem?.button?.title = ""
                 weakStatusItem?.button?.setAccessibilityLabel(menuBarView.statusItemAccessibilityLabel)
             },
             onShowSettings: { weakPopoverContentController?.showSettings() }
@@ -119,7 +140,7 @@ private final class MouserApplicationDelegate: NSObject, NSApplicationDelegate {
         popover = newPopover
         weakStatusItem = statusItem
         super.init()
-        statusItem.button?.title = "Mouser"
+        statusItem.button?.title = ""
         statusItem.button?.target = self
         statusItem.button?.action = #selector(showPopover)
         statusItem.menu = nil
