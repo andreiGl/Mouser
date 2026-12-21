@@ -6,7 +6,7 @@ Mouser began as a simple pixel-wiggle. It moved the pointer by one pixel to keep
 
 `caffeinate` followed for stronger sleep prevention. VPN pings came next to help with disconnect timeouts. Slack's habit of going inactive led to native activity and pause schedules. Even a mouse needs time off.
 
-This repository contains the native Swift/AppKit app prototype. The native app is a local ad-hoc prototype. Do not install or distribute it.
+This repository contains the native Swift/AppKit app prototype. The native app is an unnotarized local prototype. Users who want it can build it themselves.
 
 ## Native macOS app prototype
 
@@ -23,6 +23,27 @@ MOUSER_BUILD_DIR="$TMPDIR/mouser-build" \
 ```
 
 The script creates `$TMPDIR/mouser-build/Mouser.app`. It signs the bundle ad hoc with identifier `ca.glotov.mouser.app`. The script supplies no installation or distribution package.
+
+To create a local DMG, you need a compatible code-signing certificate and its private key in Keychain Access. You can list available identities and their public SHA-1 fingerprints with:
+
+```bash
+security find-identity -v -p codesigning
+```
+
+If this omits your self-signed certificate, locate its public SHA-1 fingerprint by name:
+
+```bash
+security find-certificate -c "<certificate-name>" -Z "$HOME/Library/Keychains/login.keychain-db"
+```
+
+Copy one fingerprint into `MOUSER_SIGNING_IDENTITY`. The packager signs a copy of the app, creates a compressed DMG with an `/Applications` symlink, and checks the result.
+
+```bash
+MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
+./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.0.dmg"
+```
+
+Use a new output path. The script refuses to overwrite an existing file. It does not import private keys or change keychains. It does not notarize or publish anything. macOS security warnings can still occur.
 
 On first launch without saved settings, Mouser stays disabled. Select `Enable Mouser` to start it. The app saves accepted settings in standard `UserDefaults` and restores them on later launches.
 
@@ -45,9 +66,21 @@ Settings validate a finite positive idle threshold and strict `HH:mm` pause time
 
 The final automated result is 333 passing XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 128 `MouserAppSupportTests`. These automated results are separate from live observations.
 
+The controlled idle-gating check on macOS 27.3 suppressed a scheduled call at 6.860 seconds of input idle time, below the configured 10-second threshold. It later showed activity calls after the threshold. After restoration of the original configuration, saved settings matched the baseline byte for byte. These are observed Mouser activity calls, not proof of delivery to Slack.
+
+The screen-lock check on macOS 27.3 recorded `Screen is locked` during the locked session and a later activity call after unlock. Sleep prevention remained active. Saved settings matched the baseline.
+
+The actual sleep test used the user's manual Sleep and wake actions. System sleep and wake notifications were observed. After waking and unlocking, Mouser reported no current blocker and a new activity call at `2026-12-21 02:32:58 UTC`. Sleep prevention was active at wake, and saved settings matched the baseline.
+
+The approved forced-exit test terminated Mouser and its owned `caffeinate` child. Saved settings matched before and after. No in-flight ping was captured during the forced-exit check, so that specific timeout case was not tested.
+
+A VoiceOver traversal covered all items in Status and Settings. `Control-Option-Space` activates a section. `Control-Option-Shift-Up Arrow` leaves the segmented-control group, and `Control-Option-Right Arrow` advances to the following controls. The user confirmed the spoken output. No VoiceOver state was changed by Mouser.
+
 The Phase 6 enable and VPN reports record native activity-call timestamps, an active `caffeinate` child with four AC-power assertions, and `Last ping exit: 0` for the configured VPN host. The VPN sample captured no in-flight ping process. These observations do not prove event delivery, Slack presence, VPN authentication, or VPN connectivity.
 
-The app has ad-hoc signing, no notarization, and no permission-retention guarantee. No run on macOS 12 is recorded. Slack-presence proof and complete VoiceOver traversal are unavailable. Runtime results are also unavailable for denied event access, screen lock, idle gating, wake handling, dark appearance, and forced exit.
+A denied-access launch on macOS 27.3 produced no Mouser-sourced event at the approved session tap during the 65-second observation window. Saved settings matched the baseline byte for byte.
+
+The normal builder uses ad-hoc signing, with no notarization or permission-retention guarantee. The optional packager needs an existing signing identity and also performs no notarization. A local packaging run on macOS 27.3 created a disk image with `Authority=Mouser Local`. Its signature and content checks passed during packaging and after an independent read-only mount. Its four packaging tests use tool doubles, not proof of certificate behavior or Gatekeeper acceptance. No run on macOS 12 is recorded. Slack-presence proof is unavailable. Runtime results are also unavailable for dark appearance.
 
 ## Legacy Java CLI
 
