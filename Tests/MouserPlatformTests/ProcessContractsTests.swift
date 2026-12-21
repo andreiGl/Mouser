@@ -49,6 +49,18 @@ final class ProcessContractsTests: XCTestCase {
         }
     }
 
+    func testVPNRequestSelectsTheToolThatSupportsTheAddressFamily() throws {
+        for host in ["192.0.2.1", "vpn.internal.example"] {
+            XCTAssertEqual(try ProcessRequest.vpnPing(host: host).executablePath, "/sbin/ping")
+        }
+        for host in ["2001:db8::1", "[2001:db8::1]"] {
+            let request = try ProcessRequest.vpnPing(host: host)
+            XCTAssertEqual(request.executablePath, "/sbin/ping6")
+            XCTAssertEqual(request.arguments, ["-c", "1", "2001:db8::1"])
+            XCTAssertEqual(request.timeout, 5)
+        }
+    }
+
     func testCaffeinateAndPingUseFiveSecondCleanupRequests() throws {
         XCTAssertEqual(ProcessRequest.caffeinate(appProcessID: 1234).terminationTimeout, 5)
         XCTAssertEqual(try ProcessRequest.vpnPing(host: "vpn.internal").terminationTimeout, 5)
@@ -56,13 +68,13 @@ final class ProcessContractsTests: XCTestCase {
 
     func testProcessRequestUsesExactExecutableArgumentsAndTimeouts() throws {
         let sleep = ProcessRequest.caffeinate(appProcessID: 4321)
-        let vpn = try ProcessRequest.vpnPing(host: "2001:db8::1")
+        let vpn = try ProcessRequest.vpnPing(host: "192.0.2.1")
 
         XCTAssertEqual(sleep.executablePath, "/usr/bin/caffeinate")
         XCTAssertEqual(sleep.arguments, ["-dims", "-w", "4321"])
         XCTAssertNil(sleep.timeout)
         XCTAssertEqual(vpn.executablePath, "/sbin/ping")
-        XCTAssertEqual(vpn.arguments, ["-c", "1", "-t", "3", "2001:db8::1"])
+        XCTAssertEqual(vpn.arguments, ["-c", "1", "-t", "3", "192.0.2.1"])
         XCTAssertEqual(vpn.timeout, 5)
     }
 }

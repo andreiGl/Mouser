@@ -110,12 +110,12 @@ final class ProcessReplacementTests: XCTestCase {
         await abc.harness.process.drainAsync()
     }
 
-    func testABCReplacementDuringTermGraceStartsOnlyCurrentCAfterCollection() async throws {
+    func testABCReplacementDuringTermGraceStartsOnlyCurrentCRightAfterCollection() async throws {
         let abc = try await prepareABC(stage: .termGrace)
 
         await finishA(abc)
         XCTAssertEqual(pingStarts(abc.harness, host: "b.internal").count, 0)
-        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 0)
+        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 1)
         await abc.harness.advance(60)
 
         XCTAssertEqual(pingStarts(abc.harness, host: "b.internal").count, 0)
@@ -161,6 +161,13 @@ final class ProcessReplacementTests: XCTestCase {
         XCTAssertEqual(issue.outcome, .collected)
         XCTAssertTrue(issue.reason.contains("old collection failed"))
         XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 1)
+
+        let childC = try vpnChild(abc.harness)
+        abc.harness.process.backend.collectionResult = .collected(exitStatus: 0, failureReason: nil)
+        abc.harness.process.backend.fireTermination(childC, status: 0)
+        await abc.harness.process.drainAsync()
+
+        XCTAssertNil(abc.harness.observer.issue(for: .vpn), "A later clean ping must clear the old issue.")
     }
 
     func testOldCleanupFailureReplayDoesNotChangeReplacementOrDuplicateIssue() async throws {
@@ -238,13 +245,13 @@ final class ProcessReplacementTests: XCTestCase {
         XCTAssertEqual(abc.harness.observer.issue(for: .vpn)?.outcome, .unresolved)
     }
 
-    func testOldSuccessDoesNotStartBOrCWithoutCurrentCoreRequest() async throws {
+    func testOldSuccessStartsOnlyCurrentCOnceAndNoSleepRetry() async throws {
         let abc = try await prepareABC(stage: .termGrace)
         try await retireSleep(abc.harness)
 
         await finishA(abc, status: 0)
         XCTAssertEqual(pingStarts(abc.harness, host: "b.internal").count, 0)
-        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 0)
+        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 1)
         await abc.harness.advance(29)
         XCTAssertEqual(
             abc.harness.process.recordingManager.starts.filter {
@@ -260,18 +267,19 @@ final class ProcessReplacementTests: XCTestCase {
             2
         )
         XCTAssertEqual(pingStarts(abc.harness, host: "b.internal").count, 0)
-        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 0)
+        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 1)
     }
 
-    func testOldNonzeroExitDoesNotStartBOrCWithoutCurrentCoreRequest() async throws {
+    func testOldNonzeroExitStartsOnlyCurrentCAndReplacesItsTimer() async throws {
         let abc = try await prepareABC(stage: .termGrace)
 
         await finishA(abc, status: 2)
 
         XCTAssertEqual(pingStarts(abc.harness, host: "b.internal").count, 0)
-        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 0)
-        XCTAssertEqual(abc.harness.scheduler.pendingCount(for: .vpn), 1)
+        XCTAssertEqual(pingStarts(abc.harness, host: "c.internal").count, 1)
+        XCTAssertEqual(abc.harness.scheduler.pendingCount(for: .vpn), 0)
         XCTAssertNil(abc.harness.observer.issue(for: .vpn))
+        XCTAssertNil(abc.harness.engine.state.vpnError)
     }
 
     func testOldUnresolvedOutcomeRetainsAdmissionBlockAndVisibleIssue() async throws {

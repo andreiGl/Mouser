@@ -177,6 +177,32 @@ final class UserDefaultsSettingsStoreTests: XCTestCase {
         }
     }
 
+    func testSavingOverUnreadableSettingsKeepsTheOriginalPayload() throws {
+        let (store, suiteName) = try makeStore()
+        var payload = validPayload()
+        payload["version"] = 2
+        try writePayload(payload, suiteName: suiteName)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let original = try XCTUnwrap(defaults.data(forKey: "ca.glotov.mouser.app.settings"))
+        let backupKey = "ca.glotov.mouser.app.settings.unreadable-backup"
+
+        try store.saveSettings(try MouserSettings(isEnabled: true))
+        XCTAssertEqual(defaults.data(forKey: backupKey), original)
+        XCTAssertEqual(try store.loadSettings(), try MouserSettings(isEnabled: true))
+
+        try store.saveSettings(.initial)
+        XCTAssertEqual(defaults.data(forKey: backupKey), original, "A readable payload must not replace the backup")
+    }
+
+    func testSavingOverReadableSettingsCreatesNoBackup() throws {
+        let (store, suiteName) = try makeStore()
+        try store.saveSettings(try MouserSettings(isEnabled: true))
+        try store.saveSettings(.initial)
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        XCTAssertNil(defaults.object(forKey: "ca.glotov.mouser.app.settings.unreadable-backup"))
+    }
+
     func testUnsupportedSchemaVersionThrows() throws {
         let (store, suiteName) = try makeStore()
         var payload = validPayload()

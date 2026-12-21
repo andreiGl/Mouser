@@ -28,14 +28,17 @@ EXPECTED_ID="ca.glotov.mouser.app"
 TEMP_DIR="$(mktemp -d)"
 STAGE="$TEMP_DIR/content"
 MOUNT="$TEMP_DIR/mounted"
+IMAGE="$TEMP_DIR/Mouser.dmg"
 MOUNTED=0
 mkdir "$STAGE" "$MOUNT"
 
 cleanup() {
   result=$?
-  if [ "$MOUNTED" -eq 1 ]; then
-    hdiutil detach "$MOUNT" -quiet || result=1
+  if [ "$MOUNTED" -eq 1 ] && ! hdiutil detach "$MOUNT" -quiet; then
+    printf 'Unable to detach the image. Temporary files remain in %s\n' "$TEMP_DIR" >&2
+    exit 1
   fi
+  rm -rf "$TEMP_DIR"
   exit "$result"
 }
 trap cleanup EXIT
@@ -58,9 +61,9 @@ if [[ ! "$REQUIREMENT" =~ $EXPECTED_PATTERN ]]; then
   exit 65
 fi
 
-hdiutil create -fs HFS+ -format UDZO -volname Mouser -srcfolder "$STAGE" "$DMG"
-hdiutil verify "$DMG" -quiet
-hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil create -fs HFS+ -format UDZO -volname Mouser -srcfolder "$STAGE" "$IMAGE"
+hdiutil verify "$IMAGE" -quiet
+hdiutil attach "$IMAGE" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 MOUNTED=1
 codesign --verify --deep --strict "$MOUNT/Mouser.app"
 /usr/bin/plutil -lint "$MOUNT/Mouser.app/Contents/Info.plist"
@@ -70,5 +73,11 @@ codesign --verify --deep --strict "$MOUNT/Mouser.app"
 [ "$(readlink "$MOUNT/Applications")" = /Applications ]
 codesign --display --verbose=4 "$MOUNT/Mouser.app"
 /usr/bin/shasum -a 256 "$MOUNT/Mouser.app/Contents/MacOS/Mouser"
+hdiutil detach "$MOUNT" -quiet
+MOUNTED=0
+
+# Publish the image only after every check passes.
+mv -n "$IMAGE" "$DMG"
+[ ! -e "$IMAGE" ] || { printf 'Refusing to overwrite existing file: %s\n' "$DMG" >&2; exit 73; }
 printf 'DMG=%s\n' "$DMG"
 /usr/bin/shasum -a 256 "$DMG"

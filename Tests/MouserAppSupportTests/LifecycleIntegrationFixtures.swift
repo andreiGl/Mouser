@@ -415,4 +415,8 @@ final class LifecycleIntegrationHarness {
     var terminationCount: Int {
         log.values.filter { $0 == "terminate" }.count
     }
+
+    var terminationReplyCount: Int {
+        log.values.filter { $0 == "terminationReply" }.count
+    }
 }

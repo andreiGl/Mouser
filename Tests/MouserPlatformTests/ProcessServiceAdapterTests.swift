@@ -88,11 +88,11 @@ final class ProcessServiceAdapterTests: XCTestCase {
         let (process, service, _) = makeVPN()
         let token = process.makeCoreToken()
 
-        try service.start(host: "2001:db8::1", token: token, completion: completionHandler(makeReceiver()))
+        try service.start(host: "192.0.2.1", token: token, completion: completionHandler(makeReceiver()))
 
         let start = try XCTUnwrap(process.recordingManager.starts.last)
         XCTAssertEqual(start.request.executablePath, "/sbin/ping")
-        XCTAssertEqual(start.request.arguments, ["-c", "1", "-t", "3", "2001:db8::1"])
+        XCTAssertEqual(start.request.arguments, ["-c", "1", "-t", "3", "192.0.2.1"])
         XCTAssertEqual(start.request.timeout, 5)
         XCTAssertEqual(start.request.terminationTimeout, 5)
     }
@@ -428,14 +428,13 @@ final class ProcessServiceAdapterTests: XCTestCase {
         XCTAssertEqual(issue.reason, "signal failed")
     }
 
-    func testOldCleanupIssueDoesNotChangeReplacementOrCoreScheduling() async throws {
+    func testOldCleanupIssueStaysVisibleWhileTheReplacementStartsOnce() async throws {
         let harness = PlatformEngineHarness()
         harness.engine.apply(settings: try harness.settings(host: "vpn.internal.example"))
         let oldToken = try XCTUnwrap(harness.process.recordingManager.starts.last?.token)
         harness.engine.apply(settings: try harness.settings(host: "192.0.2.1"))
-        let stateBefore = harness.engine.state
         let saveCount = harness.store.savedSettings.count
-        let timerCount = harness.scheduler.pendingCount(for: .vpn)
+        XCTAssertEqual(harness.scheduler.pendingCount(for: .vpn), 1)
         let changed = expectation(description: "Old issue")
         harness.observer.issuesDidChange = { changed.fulfill() }
 
@@ -447,9 +446,10 @@ final class ProcessServiceAdapterTests: XCTestCase {
         )
         await fulfillment(of: [changed], timeout: 1)
 
-        XCTAssertEqual(harness.engine.state, stateBefore)
+        XCTAssertEqual(harness.process.recordingManager.starts.last?.request.arguments.last, "192.0.2.1")
+        XCTAssertNil(harness.engine.state.vpnError)
         XCTAssertEqual(harness.store.savedSettings.count, saveCount)
-        XCTAssertEqual(harness.scheduler.pendingCount(for: .vpn), timerCount)
+        XCTAssertEqual(harness.scheduler.pendingCount(for: .vpn), 0)
         XCTAssertEqual(harness.observer.issue(for: .vpn)?.token.operationID, oldToken.generation)
     }
 
@@ -505,14 +505,13 @@ final class ProcessServiceAdapterTests: XCTestCase {
         XCTAssertEqual(process.recordingManager.starts.count, 2)
     }
 
-    func testIssueDeliveryCreatesNoPreferencesCoreReconciliationRetryOrTimer() async throws {
+    func testIssueDeliveryChangesNoPreferencesNativeActivityOrSleepService() async throws {
         let harness = PlatformEngineHarness()
         harness.engine.apply(settings: try harness.settings())
         let token = try XCTUnwrap(harness.process.recordingManager.starts.last?.token)
         harness.engine.apply(settings: try harness.settings(host: "192.0.2.1"))
         let savedCount = harness.store.savedSettings.count
         let nativePosts = harness.native.postCount
-        let vpnTimers = harness.scheduler.pendingCount(for: .vpn)
         let state = harness.engine.state
         let changed = expectation(description: "Issue only")
         harness.observer.issuesDidChange = { changed.fulfill() }
@@ -527,7 +526,10 @@ final class ProcessServiceAdapterTests: XCTestCase {
 
         XCTAssertEqual(harness.store.savedSettings.count, savedCount)
         XCTAssertEqual(harness.native.postCount, nativePosts)
-        XCTAssertEqual(harness.scheduler.pendingCount(for: .vpn), vpnTimers)
-        XCTAssertEqual(harness.engine.state, state)
+        XCTAssertEqual(harness.engine.state.settings, state.settings)
+        XCTAssertEqual(harness.engine.state.nativeEvaluationSequence, state.nativeEvaluationSequence)
+        XCTAssertEqual(harness.engine.state.nativeGeneration, state.nativeGeneration)
+        XCTAssertEqual(harness.engine.state.sleepGeneration, state.sleepGeneration)
+        XCTAssertTrue(harness.engine.state.sleepPreventionActive)
     }
 }

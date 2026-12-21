@@ -24,6 +24,8 @@ final class MouserAppController: NSObject {
     private var shutdownCompleted = false
     private var wakeTornDown = false
     private var terminationRequested = false
+    private var isAnsweringTerminationRequest = false
+    private var terminationReplyPending = false
 
     init(
         engine: EngineCoordinating,
@@ -164,7 +166,13 @@ final class MouserAppController: NSObject {
         if terminationRequested {
             return .terminateNow
         }
+        isAnsweringTerminationRequest = true
         quit()
+        isAnsweringTerminationRequest = false
+        if terminationRequested {
+            return .terminateNow
+        }
+        terminationReplyPending = true
         return .terminateLater
     }
 
@@ -174,7 +182,11 @@ final class MouserAppController: NSObject {
         }
         terminationRequested = true
         cleanupIssues.issuesDidChange = nil
-        termination.terminate()
+        if terminationReplyPending {
+            termination.replyToTerminationRequest()
+        } else if !isAnsweringTerminationRequest {
+            termination.terminate()
+        }
     }
 
     func render() {

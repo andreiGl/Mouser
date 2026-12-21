@@ -231,6 +231,10 @@ final class FakeTermination: ApplicationTerminating {
     func terminate() {
         log.append("terminate")
     }
+
+    func replyToTerminationRequest() {
+        log.append("terminationReply")
+    }
 }
 
 @MainActor

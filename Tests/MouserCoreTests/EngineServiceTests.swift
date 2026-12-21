@@ -213,6 +213,18 @@ final class EngineServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testDisableClearsSleepErrorBeforeRetry() throws {
+        let harness = EngineHarness()
+        harness.engine.apply(settings: try testSettings())
+        try harness.completeSleep(try XCTUnwrap(harness.sleep.startTokens.first), exitStatus: 1)
+        XCTAssertNotNil(harness.engine.state.sleepPreventionError)
+
+        harness.engine.setEnabled(false)
+
+        XCTAssertNil(harness.engine.state.sleepPreventionError)
+    }
+
+    @MainActor
     func testSleepFailureAndUnexpectedExitRetryOnlyAtNextActivityTick() throws {
         let pause = try testPause("10:00", "13:00")
         let harness = EngineHarness(now: testDate("2026-12-18T12:00:00Z"))

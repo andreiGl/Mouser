@@ -34,7 +34,8 @@ final class LifecycleTerminationRegressionTests: XCTestCase {
         )
         await harness.process.drainAsync()
         XCTAssertEqual(harness.engine.state, stateAfterUnresolved)
-        XCTAssertEqual(issueNotificationCount, 1)
+        XCTAssertNil(harness.observer.issue(for: .vpn), "Late clean collection must clear the issue.")
+        XCTAssertEqual(issueNotificationCount, 2)
         XCTAssertEqual(harness.pingStarts(host: "b.internal"), 0)
         XCTAssertEqual(harness.pingStarts(host: "c.internal"), 0)
 
@@ -46,7 +47,7 @@ final class LifecycleTerminationRegressionTests: XCTestCase {
             1,
             "Late collection must release the registration so the current host retry can start."
         )
-        XCTAssertEqual(issueNotificationCount, 1)
+        XCTAssertEqual(issueNotificationCount, 2)
 
         harness.engine.shutdown()
         await harness.process.drainAsync()
@@ -90,7 +91,7 @@ final class LifecycleTerminationRegressionTests: XCTestCase {
         await process.drainAsync()
 
         XCTAssertEqual(probe.completions.count, 1)
-        XCTAssertEqual(issueNotificationCount, 1)
+        XCTAssertEqual(issueNotificationCount, 2)
         XCTAssertEqual(shutdownCounter.value, 2)
     }
 
@@ -264,9 +265,34 @@ final class LifecycleTerminationRegressionTests: XCTestCase {
         harness.process.backend.finishHeldCollection(vpnChild)
         await harness.process.drainAsync()
 
-        XCTAssertEqual(harness.terminationCount, 1)
+        XCTAssertEqual(harness.terminationReplyCount, 1, "AppKit requires one reply after terminateLater.")
+        XCTAssertEqual(harness.terminationCount, 0)
         XCTAssertEqual(harness.controller.applicationShouldTerminate(), .terminateNow)
-        XCTAssertEqual(harness.terminationCount, 1)
+        XCTAssertEqual(harness.terminationReplyCount, 1)
         XCTAssertEqual(harness.wake.teardownCount, 1)
+    }
+
+    func testApplicationTerminationWithNothingToCleanUpAnswersNowWithoutAnotherCall() {
+        let harness = LifecycleIntegrationHarness()
+
+        XCTAssertEqual(harness.controller.applicationShouldTerminate(), .terminateNow)
+
+        XCTAssertEqual(harness.terminationCount, 0)
+        XCTAssertEqual(harness.terminationReplyCount, 0)
+    }
+
+    func testApplicationTerminationDuringPendingQuitReceivesTheReply() async throws {
+        let harness = LifecycleIntegrationHarness()
+        harness.engine.apply(settings: try harness.settings(host: "vpn.internal.example"))
+        let vpnChild = try harness.vpnChild()
+        harness.process.backend.gatedCollectionProcessIDs = [vpnChild.processID]
+        harness.controller.quit()
+        XCTAssertEqual(harness.controller.applicationShouldTerminate(), .terminateLater)
+
+        harness.process.backend.finishHeldCollection(vpnChild)
+        await harness.process.drainAsync()
+
+        XCTAssertEqual(harness.terminationReplyCount, 1)
+        XCTAssertEqual(harness.terminationCount, 0)
     }
 }

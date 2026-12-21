@@ -41,4 +41,12 @@ public final class ProcessCleanupIssueObserver {
         issuesByResource[issue.resource] = issue
         issuesDidChange?()
     }
+
+    /// Clears the issue after a later process, or a late collection, finishes cleanly.
+    func resolve(_ resource: ManagedResource) {
+        guard issuesByResource.removeValue(forKey: resource) != nil else {
+            return
+        }
+        issuesDidChange?()
+    }
 }

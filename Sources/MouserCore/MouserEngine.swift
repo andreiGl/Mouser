@@ -55,6 +55,7 @@ public final class MouserEngine: EngineCoordinating {
     private var vpnCycleHost: String?
     private var vpnAttemptToken: GenerationToken?
     private var vpnAttemptInFlight = false
+    private var vpnStoppingToken: GenerationToken?
     private var vpnTimer: TimerHandle?
     private var vpnTimerToken: GenerationToken?
 
@@ -172,6 +173,11 @@ public final class MouserEngine: EngineCoordinating {
 
     public func vpnCompleted(_ completion: ServiceCompletion) {
         guard !state.isShutdown else {
+            return
+        }
+        if completion.token == vpnStoppingToken {
+            vpnStoppingToken = nil
+            retryBlockedVPNStart()
             return
         }
         guard completion.token == vpnAttemptToken, vpnAttemptInFlight else {
@@ -442,6 +448,7 @@ public final class MouserEngine: EngineCoordinating {
         sleepToken = nil
         sleepRetryPending = false
         state.sleepPreventionActive = false
+        state.sleepPreventionError = nil
         if hadOwnership {
             advanceGeneration(for: .sleepPrevention)
         }
@@ -535,8 +542,20 @@ public final class MouserEngine: EngineCoordinating {
             advanceGeneration(for: .vpn)
         }
         if let attemptToken {
+            vpnStoppingToken = attemptToken
             vpnService.stop(token: attemptToken)
         }
+    }
+
+    /// The service refuses a new ping until the stopped one is collected. Retry then, not after the full wait.
+    private func retryBlockedVPNStart() {
+        guard let vpnTimer, case .startFailed? = state.vpnError else {
+            return
+        }
+        vpnTimer.cancel()
+        self.vpnTimer = nil
+        vpnTimerToken = nil
+        startVPNAttempt()
     }
 
     private func calendarReasons(for settings: MouserSettings) -> Set<ActivityPauseReason> {

@@ -48,7 +48,7 @@ The DMG includes an `/Applications` link. To use it:
 3. Start Mouser and select its menu-bar icon.
 4. Select `Enable Mouser` if Mouser is disabled.
 
-On first launch without saved settings, Mouser stays disabled. The app saves accepted settings in `UserDefaults` and restores them on later launches.
+On first launch without saved settings, Mouser stays disabled. The app saves accepted settings in `UserDefaults` and restores them on later launches. If saved settings cannot be loaded, the next save keeps a copy under `ca.glotov.mouser.app.settings.unreadable-backup`.
 
 ### Requirements and macOS permissions
 
@@ -66,7 +66,7 @@ The optional idle threshold accepts a finite positive value. Daily pause times u
 
 `Save` validates and saves settings. `Reset to Current` reloads current app values. `Cancel` discards unsaved changes and returns to Status.
 
-A configured VPN check runs `/sbin/ping -c 1 -t 3 <host>`. Each ping has a five-second application timeout. The next attempt starts 60 seconds after the previous attempt completes. A successful ping does not prove VPN authentication or connectivity.
+A configured VPN check runs `/sbin/ping -c 1 -t 3 <host>`. For an IPv6 address, it runs `/sbin/ping6 -c 1 <address>`. Host names use IPv4. Each ping has a five-second application timeout. The next attempt starts 60 seconds after the previous attempt completes. If the host changes during a ping, the new host is checked as soon as the old ping stops. A successful ping does not prove VPN authentication or connectivity.
 
 Quit preserves the saved enabled setting. During shutdown, Mouser waits for owned process cleanup results. The existing per-operation cleanup deadline is five seconds. Quit adds no separate timeout.
 
@@ -100,7 +100,7 @@ If this omits your self-signed certificate, locate its public SHA-1 fingerprint 
 security find-certificate -c "<certificate-name>" -Z "$HOME/Library/Keychains/login.keychain-db"
 ```
 
-Copy one fingerprint into `MOUSER_SIGNING_IDENTITY`. The packager signs a copy of the app. It then creates and checks a compressed DMG with an `/Applications` link:
+Copy one fingerprint into `MOUSER_SIGNING_IDENTITY`. The packager signs a copy of the app. It then creates and checks a compressed DMG with an `/Applications` link. The DMG appears at the output path only after every check passes:
 
 ```bash
 MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
@@ -111,7 +111,7 @@ Use a new output path. The script refuses to overwrite an existing file. It does
 
 ### Tests and limitations
 
-The automated suite contains 333 XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 128 `MouserAppSupportTests`. Four packaging tests use tool doubles instead of real credentials.
+The automated suite contains 339 XCTest cases: 89 `MouserCoreTests`, 120 `MouserPlatformTests`, and 130 `MouserAppSupportTests`. Eight packaging tests use tool doubles instead of real credentials.
 
 Runtime tests on macOS 27.3 confirmed these cases:
 

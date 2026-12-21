@@ -117,7 +117,13 @@ private final class ProcessServiceAdapter: @unchecked Sendable {
             if active === registration {
                 active = nil
             }
+            let observer = issueObserver
+            let resource = resource
+            let isClean = termination.cleanupIssueReason == nil
             lock.unlock()
+            if isClean {
+                completionDelivery.deliver { observer.resolve(resource) }
+            }
             return
         }
         registration.consumed = true
@@ -144,12 +150,15 @@ private final class ProcessServiceAdapter: @unchecked Sendable {
                 reason: reason
             )
         }
+        let resource = resource
         let waiters = readyShutdownWaitersLocked()
         lock.unlock()
 
         completionDelivery.deliver {
             if let issue {
                 observer.record(issue)
+            } else {
+                observer.resolve(resource)
             }
             completion(serviceCompletion)
         }

@@ -6,6 +6,8 @@ import MouserPlatform
 @MainActor
 protocol ApplicationTerminating: AnyObject {
     func terminate()
+    /// Completes a request that applicationShouldTerminate answered with terminateLater.
+    func replyToTerminationRequest()
 }
 
 @MainActor
@@ -265,6 +267,10 @@ final class WorkspaceWakeAdapter: WakeObserving {
 final class ApplicationTerminationAdapter: ApplicationTerminating {
     func terminate() {
         NSApplication.shared.terminate(nil)
+    }
+
+    func replyToTerminationRequest() {
+        NSApplication.shared.reply(toApplicationShouldTerminate: true)
     }
 }
 

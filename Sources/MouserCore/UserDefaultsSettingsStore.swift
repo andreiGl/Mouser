@@ -26,6 +26,7 @@ public final class UserDefaultsSettingsStore: SettingsStoring {
     }
 
     private static let payloadKey = "ca.glotov.mouser.app.settings"
+    private static let unreadableBackupKey = "ca.glotov.mouser.app.settings.unreadable-backup"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults) {
@@ -82,9 +83,22 @@ public final class UserDefaultsSettingsStore: SettingsStoring {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(StoredSettings(settings: settings))
+            backUpUnreadablePayload()
             defaults.set(data, forKey: Self.payloadKey)
         } catch {
             throw SettingsPersistenceError.saveFailed(String(describing: error))
+        }
+    }
+
+    /// Keeps a payload that cannot be loaded, so that saving new settings does not destroy it.
+    private func backUpUnreadablePayload() {
+        guard let payload = defaults.object(forKey: Self.payloadKey) else {
+            return
+        }
+        do {
+            _ = try loadSettings()
+        } catch {
+            defaults.set(payload, forKey: Self.unreadableBackupKey)
         }
     }
 }

@@ -36,6 +36,16 @@ public struct ProcessRequest: Equatable, Sendable {
         guard VPNHostValidator.isValid(host) else {
             throw ProcessRequestError.invalidVPNHost
         }
+        // /sbin/ping supports only IPv4. A valid host that contains a colon is an IPv6 address.
+        // ping6 has no overall timeout option, so the request timeout bounds it.
+        if host.contains(":") {
+            return ProcessRequest(
+                executablePath: "/sbin/ping6",
+                arguments: ["-c", "1", host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))],
+                timeout: 5,
+                terminationTimeout: 5
+            )
+        }
         return ProcessRequest(
             executablePath: "/sbin/ping",
             arguments: ["-c", "1", "-t", "3", host],

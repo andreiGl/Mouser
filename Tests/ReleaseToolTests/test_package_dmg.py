@@ -36,17 +36,27 @@ class PackagingToolTests(unittest.TestCase):
         self.stub_bin.mkdir()
         self.stub_source = self.sandbox / "image-content"
         self.stub_source.mkdir()
+        self.script_temp = self.sandbox / "script-temp"
+        self.script_temp.mkdir()
+        self.hdiutil_log = self.sandbox / "hdiutil.log"
+        self.write_stub(
+            "mktemp",
+            """#!/bin/bash
+exec /usr/bin/mktemp -d "$MOUSER_TEST_SCRIPT_TEMP/run.XXXXXX"
+""",
+        )
         self.write_stub(
             "codesign",
             r'''#!/bin/bash
 set -euo pipefail
 case " $* " in
   *" --verify "*)
+    [ "${MOUSER_TEST_FAIL:-}" != codesign-verify ]
     test -f "${@: -1}/.fake-signature"
     ;;
   *"-r-"*)
     printf 'Executable=%s\n' "${@: -1}/Contents/MacOS/Mouser"
-    printf 'designated => identifier "ca.glotov.mouser.app" and certificate leaf = H"%s"\n' "$(<"${@: -1}/.fake-identity")"
+    printf 'designated => identifier "ca.glotov.mouser.app" and certificate leaf = H"%s"\n' "${MOUSER_TEST_REPORTED_IDENTITY:-$(<"${@: -1}/.fake-identity")}"
     ;;
   *"--display"*)
     printf 'Identifier=ca.glotov.mouser.app\nTeamIdentifier=not set\n' >&2
@@ -63,6 +73,8 @@ esac
             "hdiutil",
             r'''#!/bin/bash
 set -euo pipefail
+printf '%s\n' "$1" >> "$MOUSER_TEST_HDIUTIL_LOG"
+[ "${MOUSER_TEST_FAIL:-}" != "$1" ]
 case "$1" in
   verify)
     test -s "$2"
@@ -123,6 +135,8 @@ esac
             "PATH": str(self.stub_bin) + ":/usr/bin:/bin:/usr/sbin:/sbin",
             "MOUSER_TEST_FINGERPRINT": FINGERPRINT,
             "MOUSER_TEST_STUB_CONTENT": str(self.stub_source),
+            "MOUSER_TEST_SCRIPT_TEMP": str(self.script_temp),
+            "MOUSER_TEST_HDIUTIL_LOG": str(self.hdiutil_log),
         }
         if include_identity:
             values["MOUSER_SIGNING_IDENTITY"] = identity
@@ -184,6 +198,45 @@ esac
         )
         self.assertTrue((mount / "Applications").is_symlink())
         self.assertEqual(os.readlink(mount / "Applications"), "/Applications")
+
+    def run_with(self, **extra: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [str(SCRIPT), str(self.app), str(self.image)],
+            env={**self.environment(), **extra},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def hdiutil_calls(self) -> list:
+        return self.hdiutil_log.read_text().split() if self.hdiutil_log.exists() else []
+
+    def test_success_detaches_and_removes_temporary_files(self) -> None:
+        result = self.run_with()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.hdiutil_calls(), ["create", "verify", "attach", "detach"])
+        self.assertEqual(list(self.script_temp.iterdir()), [])
+
+    def test_failed_step_leaves_no_image_or_temporary_files(self) -> None:
+        for step in ["codesign-verify", "create", "verify", "attach"]:
+            with self.subTest(step=step):
+                result = self.run_with(MOUSER_TEST_FAIL=step)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.image.exists())
+                self.assertEqual(list(self.script_temp.iterdir()), [])
+
+    def test_failed_detach_reports_and_keeps_temporary_files(self) -> None:
+        result = self.run_with(MOUSER_TEST_FAIL="detach")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unable to detach", result.stderr)
+        self.assertFalse(self.image.exists())
+        self.assertEqual(len(list(self.script_temp.iterdir())), 1)
+
+    def test_unexpected_certificate_is_rejected(self) -> None:
+        result = self.run_with(MOUSER_TEST_REPORTED_IDENTITY="B" * 40)
+        self.assertEqual(result.returncode, 65)
+        self.assertIn("Unexpected signing requirement", result.stderr)
+        self.assertFalse(self.image.exists())
 
 
 if __name__ == "__main__":
