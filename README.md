@@ -43,7 +43,7 @@ Settings validate a finite positive idle threshold and strict `HH:mm` pause time
 
 `Check Event Access` performs a read-only preflight. `Permission Access...` requests access without enabling Mouser. The privacy button opens System Settings without changing permissions. On the tested macOS 27.3 host, it opened `System Settings -> System & App Protection Override`. Users control any permission changes.
 
-The final automated result is 331 passing XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 126 `MouserAppSupportTests`. These automated results are separate from live observations.
+The final automated result is 333 passing XCTest cases: 86 `MouserCoreTests`, 119 `MouserPlatformTests`, and 128 `MouserAppSupportTests`. These automated results are separate from live observations.
 
 The Phase 6 enable and VPN reports record native activity-call timestamps, an active `caffeinate` child with four AC-power assertions, and `Last ping exit: 0` for the configured VPN host. The VPN sample captured no in-flight ping process. These observations do not prove event delivery, Slack presence, VPN authentication, or VPN connectivity.
 

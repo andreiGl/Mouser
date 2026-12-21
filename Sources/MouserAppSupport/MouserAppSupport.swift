@@ -41,8 +41,8 @@ public enum MouserAppSupportComposition {
 private final class MouserApplicationDelegate: NSObject, NSApplicationDelegate {
     private let statusItem: NSStatusItem
     private let controller: MouserAppController
-    private let popover: NSPopover
     private let popoverContentController: MenuPopoverViewController
+    private let popoverLifecycle: MenuPopoverLifecycle
 
     override init() {
         let settingsStore = UserDefaultsSettingsStore(defaults: .standard)
@@ -126,18 +126,17 @@ private final class MouserApplicationDelegate: NSObject, NSApplicationDelegate {
             onRender: { weakController?.render() }
         )
         weakPopoverContentController = popoverContentController
-        let newPopover = NSPopover()
-        newPopover.behavior = .transient
-        newPopover.contentViewController = popoverContentController
-        newPopover.contentSize = popoverContentController.preferredContentSize
-        popoverContentController.onPreferredContentSizeChange = { [weak newPopover] size in
-            newPopover?.contentSize = size
-        }
+        let popoverLifecycle = MenuPopoverLifecycle(
+            contentViewController: popoverContentController,
+            positioningViewProvider: {
+                weakStatusItem?.button
+            }
+        )
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.controller = controller
         self.popoverContentController = popoverContentController
-        popover = newPopover
+        self.popoverLifecycle = popoverLifecycle
         weakStatusItem = statusItem
         super.init()
         statusItem.button?.title = ""
@@ -147,11 +146,10 @@ private final class MouserApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showPopover() {
-        guard let button = statusItem.button else {
+        guard statusItem.button != nil else {
             return
         }
-        popoverContentController.prepareForPopover()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popoverLifecycle.showContent()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

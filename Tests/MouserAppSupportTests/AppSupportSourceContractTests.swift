@@ -89,6 +89,7 @@ final class AppSupportSourceContractTests: XCTestCase {
 
     func testSettingsUsesOneTransientPopoverWithStrongContentAndNoWindowOwner() throws {
         let compositionSource = try source("Sources/MouserAppSupport/MouserAppSupport.swift")
+        let lifecycleSource = try source("Sources/MouserAppSupport/MenuPopoverLifecycle.swift")
 
         for file in try swiftFiles("Sources/MouserAppSupport") {
             let settingsSource = try String(contentsOf: file, encoding: .utf8)
@@ -97,12 +98,12 @@ final class AppSupportSourceContractTests: XCTestCase {
             XCTAssertFalse(settingsSource.contains("SettingsWindow" + "Provider"), file.lastPathComponent)
         }
         XCTAssertFalse(compositionSource.contains("SettingsWindow" + "Provider"))
-        XCTAssertEqual(try matchCount(#"NSPopover\("#, in: compositionSource), 1)
+        XCTAssertEqual(try matchCount(#"NSPopover\("#, in: lifecycleSource), 1)
         XCTAssertEqual(
-            try matchCount(#"(?m)^[ \t]*private let [A-Za-z_][A-Za-z0-9_]*: NSPopover[ \t]*$"#, in: compositionSource),
+            try matchCount(#"(?m)^[ \t]*private var popover: NSPopover\?[ \t]*$"#, in: lifecycleSource),
             1
         )
-        XCTAssertEqual(try matchCount(#"\.behavior\s*=\s*\.transient"#, in: compositionSource), 1)
+        XCTAssertEqual(try matchCount(#"\.behavior\s*=\s*\.transient"#, in: lifecycleSource), 1)
         XCTAssertEqual(try matchCount(#"MenuPopoverViewController\("#, in: compositionSource), 1)
         XCTAssertEqual(
             try matchCount(#"(?m)^[ \t]*private let [A-Za-z_][A-Za-z0-9_]*: MenuPopoverViewController[ \t]*$"#, in: compositionSource),
@@ -112,48 +113,41 @@ final class AppSupportSourceContractTests: XCTestCase {
             try matchCount(#"(?m)^[ \t]*private weak var [A-Za-z_][A-Za-z0-9_]*: MenuPopoverViewController"#, in: compositionSource),
             0
         )
-        XCTAssertEqual(try matchCount(#"\.contentViewController\s*="#, in: compositionSource), 1)
+        XCTAssertEqual(try matchCount(#"newPopover\.contentViewController\s*="#, in: lifecycleSource), 1)
         XCTAssertEqual(try matchCount(#"statusItem\.menu\s*=\s*nil"#, in: compositionSource), 1)
         XCTAssertFalse(compositionSource.contains("statusItem.menu = menuBarView.menu"))
         XCTAssertEqual(
             try matchCount(#"statusItem\.button\?\.action\s*=\s*#selector\(showPopover\)"#, in: compositionSource),
             1
         )
-        XCTAssertEqual(try matchCount(#"\.show\(relativeTo:"#, in: compositionSource), 1)
+        XCTAssertEqual(try matchCount(#"\.show\(relativeTo:"#, in: lifecycleSource), 1)
 
-        let presentationStart = try XCTUnwrap(compositionSource.range(of: "func showPopover("))
+        let presentationStart = try XCTUnwrap(lifecycleSource.range(of: "private func presentNewPopover()"))
         let presentationEnd = try XCTUnwrap(
-            compositionSource.range(of: "\n    }", range: presentationStart.upperBound..<compositionSource.endIndex)
+            lifecycleSource.range(of: "\n    }", range: presentationStart.upperBound..<lifecycleSource.endIndex)
         )
-        let presentationPath = compositionSource[presentationStart.lowerBound..<presentationEnd.lowerBound]
-        let prepare = try XCTUnwrap(presentationPath.range(of: "prepareForPopover()"))
+        let presentationPath = lifecycleSource[presentationStart.lowerBound..<presentationEnd.lowerBound]
+        let prepare = try XCTUnwrap(presentationPath.range(of: "contentViewController.prepareForPopover()"))
+        let factory = try XCTUnwrap(presentationPath.range(of: "let newPopover = popoverFactory()"))
         let show = try XCTUnwrap(presentationPath.range(of: ".show(relativeTo:"))
-        XCTAssertLessThan(prepare.lowerBound, show.lowerBound)
+        XCTAssertLessThan(prepare.lowerBound, factory.lowerBound)
+        XCTAssertLessThan(factory.lowerBound, show.lowerBound)
     }
 
     func testPopoverContentSizeCompositionPropagatesInitialAndSectionChanges() throws {
-        let compositionSource = try source("Sources/MouserAppSupport/MouserAppSupport.swift")
+        let lifecycleSource = try source("Sources/MouserAppSupport/MenuPopoverLifecycle.swift")
         let controllerSource = try source("Sources/MouserAppSupport/MenuBarView.swift")
-        let popoverStart = try XCTUnwrap(compositionSource.range(of: "        let newPopover = NSPopover()"))
-        let popoverEnd = try XCTUnwrap(
-            compositionSource.range(
-                of: "        statusItem = NSStatusBar.system",
-                range: popoverStart.upperBound..<compositionSource.endIndex
-            )
-        )
-        let popoverSetup = String(compositionSource[popoverStart.lowerBound..<popoverEnd.lowerBound])
-
-        XCTAssertTrue(popoverSetup.contains("newPopover.contentViewController = popoverContentController"))
+        XCTAssertTrue(lifecycleSource.contains("newPopover.contentViewController = contentViewController"))
         XCTAssertTrue(
-            popoverSetup.contains("newPopover.contentSize = popoverContentController.preferredContentSize"),
+            lifecycleSource.contains("newPopover.contentSize = contentViewController.preferredContentSize"),
             "Set the initial popover size from the content controller."
         )
         XCTAssertTrue(
-            popoverSetup.contains("popoverContentController.onPreferredContentSizeChange = {"),
+            lifecycleSource.contains("contentViewController.onPreferredContentSizeChange = {"),
             "Connect the size-change callback before showing the popover."
         )
         XCTAssertTrue(
-            popoverSetup.contains("newPopover?.contentSize = size"),
+            lifecycleSource.contains("self?.popover?.contentSize = size"),
             "Apply each preferred size change to the existing popover."
         )
 
