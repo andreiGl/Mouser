@@ -123,7 +123,7 @@ Runtime tests on macOS 27.3 confirmed these cases:
 - Saved settings remained unchanged through these checks.
 - A VoiceOver traversal reached all items in Status and Settings.
 
-Artifact checks confirmed a valid `Mouser Local` signature and the expected DMG contents. The published asset matches the local DMG checksum. The 0.1.1 app was installed from the local DMG and used on macOS 27.3.
+Artifact checks confirmed a valid `Mouser Local` signature and the expected DMG contents. The published asset matches the local DMG checksum. The 0.1.1 app was installed from a browser-downloaded DMG and started on macOS 27.3 after permission was granted.
 
 These limits remain:
 
@@ -133,7 +133,6 @@ These limits remain:
 - A successful ping does not prove VPN authentication or connectivity.
 - Forced-exit cleanup with an in-flight ping was not tested.
 - Gatekeeper acceptance and notarization were not tested.
-- Installation from a browser-downloaded DMG was not tested.
 
 ## Legacy Java CLI
 
