@@ -31,15 +31,15 @@ The menu bar and popover use the original white mouse artwork. The palm contains
 
 ### Download and quick start
 
-[Download Mouser 0.1.0](https://github.com/andreiGl/Mouser/releases/tag/v0.1.0). The release contains `Mouser-0.1.0.dmg`.
+[Download Mouser 0.1.1](https://github.com/andreiGl/Mouser/releases/tag/v0.1.1). The release contains `Mouser-0.1.1.dmg`.
 
 SHA-256:
 
 ```text
-e6e1eaf307c595d7106c23978ad7f66cc14fbed29a35c6a4cca4cd0d25aa8c8d
+dae7aab75aa8e0a9dcbe000d43619bb5ef0af60b89719ef25556b2fd442cbdd3
 ```
 
-The app is signed with the self-signed `Mouser Local` certificate. It has no Developer ID signature or notarization. macOS security warnings can occur. The release does not guarantee Gatekeeper acceptance.
+The app is signed with the self-signed `Mouser Local` certificate. Version 0.1.1 uses a different certificate from 0.1.0, so macOS can require you to grant permission again. It has no Developer ID signature or notarization. macOS security warnings can occur. The release does not guarantee Gatekeeper acceptance.
 
 The DMG includes an `/Applications` link. To use it:
 
@@ -104,7 +104,7 @@ Copy one fingerprint into `MOUSER_SIGNING_IDENTITY`. The packager signs a copy o
 
 ```bash
 MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
-./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.0.dmg"
+./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.1.dmg"
 ```
 
 Use a new output path. The script refuses to overwrite an existing file. It does not import private keys, change keychains, notarize, or publish anything.
@@ -123,7 +123,7 @@ Runtime tests on macOS 27.3 confirmed these cases:
 - Saved settings remained unchanged through these checks.
 - A VoiceOver traversal reached all items in Status and Settings.
 
-Artifact checks confirmed a valid `Mouser Local` signature and the expected DMG contents. The published asset matches the local DMG checksum. The downloaded app was not launched or installed.
+Artifact checks confirmed a valid `Mouser Local` signature and the expected DMG contents. The published asset matches the local DMG checksum. The 0.1.1 app was installed from the local DMG and used on macOS 27.3.
 
 These limits remain:
 
@@ -133,7 +133,7 @@ These limits remain:
 - A successful ping does not prove VPN authentication or connectivity.
 - Forced-exit cleanup with an in-flight ping was not tested.
 - Gatekeeper acceptance and notarization were not tested.
-- Installation and application behavior from the downloaded DMG were not tested.
+- Installation from a browser-downloaded DMG was not tested.
 
 ## Legacy Java CLI
 
