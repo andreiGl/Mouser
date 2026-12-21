@@ -1,84 +1,83 @@
 # Mouser
 
-## Idea and history
+Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents sleep, signals user activity every 30 seconds, and can ping a VPN host to help prevent idle disconnects.
 
-Mouser began as a simple pixel-wiggle. It moved the pointer by one pixel to keep the Mac awake. That wiggle gave Mouser its name.
+**[Download Mouser 0.1.1](https://github.com/andreiGl/Mouser/releases/tag/v0.1.1)** for Apple Silicon Macs with macOS 12 or later.
 
-`caffeinate` followed for stronger sleep prevention. VPN pings came next to help with disconnect timeouts. Slack's habit of going inactive led to native activity and pause schedules. Even a mouse needs time off.
+- [Install](#install)
+- [Features](#features)
+- [Settings](#settings)
+- [Good to know](#good-to-know)
+- [Build from source](#build-from-source)
+- [Testing](#testing)
+- [History](#history)
 
-This repository contains the native Swift/AppKit app prototype. The native app is an unnotarized local prototype. Users who want it can build it themselves.
+## Install
 
-## Native macOS app
+1. Download and open `Mouser-0.1.1.dmg`.
+2. Drag `Mouser.app` to the `Applications` folder.
+3. Start Mouser and select the mouse icon in the menu bar.
+4. Turn on `Enable Mouser`. The app is off until you do this.
+5. If macOS asks, grant Mouser permission in System Settings.
 
-Mouser provides native desktop activity, sleep prevention, and optional VPN traffic through a menu-bar interface. It uses Swift 6, SwiftPM, and AppKit.
+**If macOS blocks the app:** Mouser is self-signed. It is not notarized by Apple, so macOS can show a security warning. Apple explains how to [open an app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac).
 
-The app targets Apple Silicon (arm64) and declares macOS 12.0 as its minimum system version. Runtime tests used macOS 27.3.
+**If the status says "event access denied":** Select `Open Privacy Settings` and allow Mouser. On macOS 27.3, the button opens `System & App Protection Override`. Without this permission, sleep prevention and VPN checks still work, but activity does not.
 
-### Features
+**If you update from 0.1.0:** Version 0.1.1 uses a different signing certificate. macOS can require you to grant permission again.
 
-The popover has Status and Settings sections. Its controls provide:
-
-- **Sleep prevention** - runs `/usr/bin/caffeinate -dims -w <app-PID>` while Mouser is enabled.
-- **Native activity** - declares user activity and posts a zero-delta `.mouseMoved` event at the current pointer.
-- **Idle gating** - suppresses activity until input idle time reaches a configured threshold.
-- **Safe pausing** - suppresses native activity while the screen is locked.
-- **Slack schedules** - pauses desktop activity during a daily interval or on weekends.
-- **VPN traffic** - sends a ping to a configured host independently of desktop activity.
-
-Sleep prevention and VPN checks continue during Slack pauses. A locked screen suppresses desktop activity without stopping sleep prevention or VPN checks.
-
-The menu bar and popover use the original white mouse artwork. The palm contains a status indicator. Gray means disabled, green means enabled, orange means paused, and red means error. The menu bar hides the visible title and retains the full accessibility label.
-
-### Download and quick start
-
-[Download Mouser 0.1.1](https://github.com/andreiGl/Mouser/releases/tag/v0.1.1). The release contains `Mouser-0.1.1.dmg`.
-
-SHA-256:
+To check the download, compare its SHA-256 with this value:
 
 ```text
 dae7aab75aa8e0a9dcbe000d43619bb5ef0af60b89719ef25556b2fd442cbdd3
 ```
 
-The app is signed with the self-signed `Mouser Local` certificate. Version 0.1.1 uses a different certificate from 0.1.0, so macOS can require you to grant permission again. It has no Developer ID signature or notarization. macOS security warnings can occur. The release does not guarantee Gatekeeper acceptance.
+## Features
 
-The DMG includes an `/Applications` link. To use it:
+| Feature | What it does |
+| :--- | :--- |
+| Sleep prevention | Keeps the Mac and its display awake while Mouser is enabled. |
+| Activity | Signals user activity every 30 seconds. The pointer does not move. |
+| Idle threshold | Signals activity only after you have been idle for a set time. |
+| Slack pauses | Stops activity during a daily interval, on weekends, or both. |
+| VPN check | Pings a host that you choose, about once a minute. |
 
-1. Open the DMG.
-2. Drag `Mouser.app` to `/Applications`.
-3. Start Mouser and select its menu-bar icon.
-4. Select `Enable Mouser` if Mouser is disabled.
+Activity also stops while the screen is locked. Sleep prevention and VPN checks continue during a lock or a Slack pause.
 
-On first launch without saved settings, Mouser stays disabled. The app saves accepted settings in `UserDefaults` and restores them on later launches. If saved settings cannot be loaded, the next save keeps a copy under `ca.glotov.mouser.app.settings.unreadable-backup`.
+The color in the mouse's palm shows the status:
 
-### Requirements and macOS permissions
+| Color | Status |
+| :--- | :--- |
+| Gray | Disabled |
+| Green | Enabled |
+| Orange | Activity is paused |
+| Red | Error. Open the popover for details. |
 
-Mouser requires an Apple Silicon Mac running an arm64 version of macOS. The declared minimum is macOS 12.0. No runtime test on macOS 12 is available.
+## Settings
 
-Native activity requires compatible event access. `Check Event Access` performs a read-only check. `Permission Access...` requests access without enabling Mouser. The privacy button opens System Settings without changing permissions.
+All settings are optional. Select `Save` to apply your changes.
 
-On macOS 27.3, that button opened `System Settings > System & App Protection Override`. Grant permissions through System Settings. Mouser does not change them programmatically. The signing method does not guarantee permission retention between app versions.
+| Setting | Accepted values |
+| :--- | :--- |
+| VPN host | A host name, IPv4 address, or IPv6 address. Do not include a port, path, or `https://`. |
+| Idle threshold | A number of seconds greater than zero. |
+| Daily Slack pause | Start and end times in 24-hour `HH:mm` format, such as `22:00` and `07:30`. The interval can cross midnight. |
+| Weekend pause | On or off. |
 
-### Activity, settings, and operation
+Mouser remembers its settings and whether it was enabled. To start it at login, select `Launch at Startup...` and add Mouser to your login items.
 
-When enabled, Mouser attempts native activity immediately and then every 30 seconds. An activity call does not prove event delivery or Slack presence.
+**VoiceOver:** Use `Control-Option-Space` to select Status or Settings. Use `Control-Option-Shift-Up Arrow` to leave that group, then `Control-Option-Right Arrow` to reach the next controls.
 
-The optional idle threshold accepts a finite positive value. Daily pause times use strict `HH:mm` format and must have different endpoints. The optional VPN host rejects whitespace, a leading hyphen, `://`, and `/`.
+## Good to know
 
-`Save` validates and saves settings. `Reset to Current` reloads current app values. `Cancel` discards unsaved changes and returns to Status.
+- **Slack:** Mouser signals activity to macOS. It cannot confirm that Slack shows you as active.
+- **VPN:** A successful ping shows only that the host answered. It does not prove that the VPN is connected or signed in.
+- **Host names use IPv4.** To check an IPv6 host, enter its address.
+- **Quit can take a few seconds** while Mouser stops the processes that it started.
 
-A configured VPN check runs `/sbin/ping -c 1 -t 3 <host>`. For an IPv6 address, it runs `/sbin/ping6 -c 1 <address>`. Host names use IPv4. Each ping has a five-second application timeout. The next attempt starts 60 seconds after the previous attempt completes. If the host changes during a ping, the new host is checked as soon as the old ping stops. A successful ping does not prove VPN authentication or connectivity.
+## Build from source
 
-Quit preserves the saved enabled setting. During shutdown, Mouser waits for owned process cleanup results. The existing per-operation cleanup deadline is five seconds. Quit adds no separate timeout.
-
-For VoiceOver, use `Control-Option-Space` to activate Status or Settings. Use `Control-Option-Shift-Up Arrow` to leave the segmented-control group. `Control-Option-Right Arrow` then advances to the following controls.
-
-### Build from source and package a DMG
-
-The package has four modules. `MouserCore` contains the engine, settings, and schedules. `MouserPlatform` supplies native adapters. `MouserAppSupport` provides the interface, and `MouserApp` contains the executable.
-
-The bundle identifier is `ca.glotov.mouser.app`. `LSUIElement` is true, and the app uses the accessory activation policy. The deployment target remains macOS 12.0.
-
-Build from the repository root. Set both output variables to keep build products outside the repository:
+You need Xcode with Swift 6. Run these commands from the repository root:
 
 ```bash
 MOUSER_SCRATCH_PATH="$TMPDIR/mouser-scratch" \
@@ -86,62 +85,79 @@ MOUSER_BUILD_DIR="$TMPDIR/mouser-build" \
 ./scripts/build-app.sh
 ```
 
-The script creates `$TMPDIR/mouser-build/Mouser.app`. It signs the app ad hoc with identifier `ca.glotov.mouser.app`. It does not install or publish the app.
+The script creates `$TMPDIR/mouser-build/Mouser.app` with an ad hoc signature. The two variables keep build files outside the repository.
 
-To create a local DMG, you need a compatible code-signing certificate and its private key in Keychain Access. List available identities with:
+### Package a DMG
+
+You need a self-signed code-signing certificate with its private key in Keychain Access.
+
+1. Find the certificate's SHA-1 fingerprint:
+
+   ```bash
+   security find-certificate -a -c "<certificate-name>" -Z "$HOME/Library/Keychains/login.keychain-db"
+   ```
+
+2. Sign the app and create the DMG:
+
+   ```bash
+   MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
+   ./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.1.dmg"
+   ```
+
+The DMG appears only after every check passes. The script does not overwrite an existing file, notarize the app, or publish anything.
+
+Use the same certificate for every release. macOS can ask for permission again when the certificate changes.
+
+### How it works
+
+| Module | Contents |
+| :--- | :--- |
+| `MouserCore` | Engine, settings, and schedules |
+| `MouserPlatform` | macOS events, power, and process control |
+| `MouserAppSupport` | Menu-bar interface |
+| `MouserApp` | Executable |
+
+- **Sleep prevention** runs `/usr/bin/caffeinate -dims -w <app-PID>`, which stops when Mouser stops.
+- **Activity** declares user activity to macOS and posts a mouse-moved event with zero movement at the current pointer position.
+- **VPN check** runs `/sbin/ping -c 1 -t 3 <host>`, or `/sbin/ping6 -c 1 <address>` for IPv6. Mouser stops a ping that takes longer than five seconds. The next one starts 60 seconds after the previous one ends. A new host is checked as soon as the old ping stops.
+- **Quit** waits for each process to stop, for up to five seconds.
+- **Settings** are stored in `UserDefaults` under the bundle identifier `ca.glotov.mouser.app`. If they cannot be loaded, the next save keeps a copy under `ca.glotov.mouser.app.settings.unreadable-backup`.
+
+## Testing
+
+Run the automated tests from the repository root:
 
 ```bash
-security find-identity -v -p codesigning
+swift test
+python3 Tests/ReleaseToolTests/test_package_dmg.py
 ```
 
-If this omits your self-signed certificate, locate its public SHA-1 fingerprint by name:
+There are 339 Swift tests and eight packaging tests. The packaging tests use stand-ins for the signing and disk-image tools.
 
-```bash
-security find-certificate -c "<certificate-name>" -Z "$HOME/Library/Keychains/login.keychain-db"
-```
+These cases were also checked by hand on macOS 27.3:
 
-Copy one fingerprint into `MOUSER_SIGNING_IDENTITY`. The packager signs a copy of the app. It then creates and checks a compressed DMG with an `/Applications` link. The DMG appears at the output path only after every check passes:
+- Without permission, Mouser posted no events during a 65-second check.
+- Activity stayed off below a 10-second idle threshold.
+- Activity stopped while the screen was locked, and resumed after unlock and after sleep.
+- A forced exit also stopped `caffeinate`.
+- VoiceOver reached every item in Status and Settings.
+- Version 0.1.1 was installed from a browser download and started after permission was granted.
 
-```bash
-MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
-./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.1.dmg"
-```
+Not tested:
 
-Use a new output path. The script refuses to overwrite an existing file. It does not import private keys, change keychains, notarize, or publish anything.
+- macOS versions other than 27.3, including the declared minimum, macOS 12
+- Dark appearance on a live system
+- Slack status
+- A forced exit during a ping
 
-### Tests and limitations
+## History
 
-The automated suite contains 339 XCTest cases: 89 `MouserCoreTests`, 120 `MouserPlatformTests`, and 130 `MouserAppSupportTests`. Eight packaging tests use tool doubles instead of real credentials.
+Mouser began as a simple pixel-wiggle. It moved the pointer by one pixel to keep the Mac awake, and that wiggle gave Mouser its name.
 
-Runtime tests on macOS 27.3 confirmed these cases:
+`caffeinate` followed for stronger sleep prevention. VPN pings came next to help with disconnect timeouts. Slack's habit of going inactive led to native activity and pause schedules. Even a mouse needs time off.
 
-- Denied access produced no observed Mouser-sourced native event during a 65-second listener window.
-- A controlled idle-gating test suppressed activity below the configured 10-second threshold.
-- Native activity stopped during a locked session and resumed after unlock.
-- Actual sleep and wake notifications were observed. Activity resumed after waking and unlocking.
-- Forced app termination also terminated the owned `caffeinate` child.
-- Saved settings remained unchanged through these checks.
-- A VoiceOver traversal reached all items in Status and Settings.
-
-Artifact checks confirmed a valid `Mouser Local` signature and the expected DMG contents. The published asset matches the local DMG checksum. The 0.1.1 app was installed from a browser-downloaded DMG and started on macOS 27.3 after permission was granted.
-
-These limits remain:
-
-- No runtime test on macOS 12 is available.
-- Dark appearance has no live runtime verification.
-- Slack presence is unverified.
-- A successful ping does not prove VPN authentication or connectivity.
-- Forced-exit cleanup with an in-flight ping was not tested.
-- Gatekeeper acceptance and notarization were not tested.
-
-## Legacy Java CLI
-
-The original Java CLI is maintained in its own [andreiGl/mouser-cli](https://github.com/andreiGl/mouser-cli) repository. It contains the Java sources, `Mouser.jar`, `MouserNativeHelper`, tests, and original releases.
-
-The native app does not require Java or those files.
+The original Java command-line version is in [andreiGl/mouser-cli](https://github.com/andreiGl/mouser-cli). The native app does not need Java.
 
 ## License
 
-Mouser is available under the MIT License.
-
-See [LICENSE](LICENSE) for the copyright and permission terms.
+Mouser is available under the [MIT License](LICENSE).
