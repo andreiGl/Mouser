@@ -4,6 +4,8 @@ Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents
 
 **[Download Mouser 0.1.1](https://github.com/andreiGl/Mouser/releases/tag/v0.1.1)** for Apple Silicon Macs with macOS 12 or later.
 
+<img width="425" height="474" alt="Mouser Status tab with activity and sleep prevention on" src="https://github.com/user-attachments/assets/3404459e-c0e6-4a35-b939-8a01a2fbdc68" />
+
 - [Install](#install)
 - [Features](#features)
 - [Settings](#settings)
@@ -53,13 +55,11 @@ The color in the mouse's palm shows the status:
 | Orange | Activity is paused |
 | Red | Error. Open the popover for details. |
 
-<img width="425" height="474" alt="image" src="https://github.com/user-attachments/assets/3404459e-c0e6-4a35-b939-8a01a2fbdc68" />
-<img width="430" height="441" alt="image" src="https://github.com/user-attachments/assets/689686b3-c40c-4181-9b11-45c0f4c8f38e" />
-
-
 ## Settings
 
 All settings are optional. Select `Save` to apply your changes.
+
+<img width="430" height="441" alt="Mouser Settings tab" src="https://github.com/user-attachments/assets/689686b3-c40c-4181-9b11-45c0f4c8f38e" />
 
 | Setting | Accepted values |
 | :--- | :--- |
