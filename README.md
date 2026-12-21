@@ -53,6 +53,10 @@ The color in the mouse's palm shows the status:
 | Orange | Activity is paused |
 | Red | Error. Open the popover for details. |
 
+<img width="425" height="474" alt="image" src="https://github.com/user-attachments/assets/3404459e-c0e6-4a35-b939-8a01a2fbdc68" />
+<img width="430" height="441" alt="image" src="https://github.com/user-attachments/assets/689686b3-c40c-4181-9b11-45c0f4c8f38e" />
+
+
 ## Settings
 
 All settings are optional. Select `Save` to apply your changes.
