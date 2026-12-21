@@ -455,6 +455,22 @@ final class MenuBarViewTests: XCTestCase {
         assertNoPopoverEngineWrite(harness)
     }
 
+    func testPopoverStatusFooterPlacesCanadianFlagAfterAuthor() throws {
+        let controls = PopoverHarness().controller
+        let footerViews = controls.statusFooterView.arrangedSubviews
+        let flagLabel = try XCTUnwrap(
+            footerViews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "🇨🇦" },
+            "Mouser needs a Canadian flag in the author footer"
+        )
+        let flagIndex = try XCTUnwrap(footerViews.firstIndex(of: flagLabel))
+        let authorIndex = try XCTUnwrap(footerViews.firstIndex(of: controls.authorLinkButton))
+
+        XCTAssertEqual(flagIndex, authorIndex + 1)
+        XCTAssertEqual(flagLabel.font?.pointSize, NSFont.smallSystemFontSize)
+        XCTAssertEqual(flagLabel.accessibilityTitle(), "Canada")
+        XCTAssertFalse(flagLabel.isHiddenOrHasHiddenAncestor)
+    }
+
     func testPopoverFooterContributesToSizeAndSurvivesRendersWithoutDraftChanges() throws {
         let harness = PopoverHarness()
         let controls = harness.controller

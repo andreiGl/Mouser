@@ -180,6 +180,7 @@ final class MenuPopoverViewController: NSViewController {
     let titleLabel = NSTextField(labelWithString: "")
     let versionLabel = NSTextField(labelWithString: "")
     let authorLinkButton = NSButton()
+    let canadaFlagLabel = NSTextField(labelWithString: "🇨🇦")
     let statusFooterView = NSStackView()
     let runtimeTextLabel = NSTextField(labelWithString: "")
     let statusImageView = NSImageView()
@@ -283,6 +284,8 @@ final class MenuPopoverViewController: NSViewController {
         authorLinkButton.setAccessibilityTitle("Made by Andrei Glotov")
         authorLinkButton.setAccessibilityHelp("Open Andrei Glotov's GitHub profile")
         authorLinkButton.toolTip = AppSupportConfiguration.authorProfileURLString
+        canadaFlagLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        canadaFlagLabel.setAccessibilityTitle("Canada")
         activitySectionLabel.stringValue = "Activity"
         scheduleSectionLabel.stringValue = "Schedule"
         servicesSectionLabel.stringValue = "Services"
@@ -464,6 +467,7 @@ final class MenuPopoverViewController: NSViewController {
         statusFooterView.translatesAutoresizingMaskIntoConstraints = false
         statusFooterView.addArrangedSubview(versionLabel)
         statusFooterView.addArrangedSubview(authorLinkButton)
+        statusFooterView.addArrangedSubview(canadaFlagLabel)
         stack.addArrangedSubview(statusFooterView)
     }
 
