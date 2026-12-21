@@ -2,7 +2,7 @@
 
 Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents sleep, signals user activity every 30 seconds, and can ping a VPN host to help prevent idle disconnects.
 
-**[Download Mouser 0.1.1](https://github.com/andreiGl/Mouser/releases/tag/v0.1.1)** for Apple Silicon Macs with macOS 12 or later.
+**[Download Mouser 0.1.2](https://github.com/andreiGl/Mouser/releases/tag/v0.1.2)** for Apple Silicon Macs with macOS 12 or later.
 
 <img width="425" height="474" alt="Mouser Status tab with activity and sleep prevention on" src="https://github.com/user-attachments/assets/3404459e-c0e6-4a35-b939-8a01a2fbdc68" />
 
@@ -16,7 +16,7 @@ Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents
 
 ## Install
 
-1. Download and open `Mouser-0.1.1.dmg`.
+1. Download and open `Mouser-0.1.2.dmg`.
 2. Drag `Mouser.app` to the `Applications` folder.
 3. Start Mouser and select the mouse icon in the menu bar.
 4. Turn on `Enable Mouser`. The app is off until you do this.
@@ -31,7 +31,7 @@ Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents
 To check the download, compare its SHA-256 with this value:
 
 ```text
-dae7aab75aa8e0a9dcbe000d43619bb5ef0af60b89719ef25556b2fd442cbdd3
+9546f3a91025370ec506a272bdb7d35221a79b594b8f2ed38ab56f18f155e46f
 ```
 
 ## Features
@@ -105,7 +105,7 @@ You need a self-signed code-signing certificate with its private key in Keychain
 
    ```bash
    MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
-   ./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.1.dmg"
+   ./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.2.dmg"
    ```
 
 The DMG appears only after every check passes. The script does not overwrite an existing file, notarize the app, or publish anything.
@@ -136,7 +136,7 @@ swift test
 python3 Tests/ReleaseToolTests/test_package_dmg.py
 ```
 
-There are 339 Swift tests and eight packaging tests. The packaging tests use stand-ins for the signing and disk-image tools.
+There are 340 Swift tests and eight packaging tests. The packaging tests use stand-ins for the signing and disk-image tools.
 
 These cases were also checked by hand on macOS 27.3:
 
