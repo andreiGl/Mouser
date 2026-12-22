@@ -105,7 +105,7 @@ You need a self-signed code-signing certificate with its private key in Keychain
 
    ```bash
    MOUSER_SIGNING_IDENTITY=<certificate-sha1-fingerprint> \
-   ./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.2.dmg"
+   ./scripts/package-dmg.sh "$TMPDIR/mouser-build/Mouser.app" "$TMPDIR/Mouser-0.1.3.dmg"
    ```
 
 The DMG appears only after every check passes. The script does not overwrite an existing file, notarize the app, or publish anything.
@@ -136,7 +136,7 @@ swift test
 python3 Tests/ReleaseToolTests/test_package_dmg.py
 ```
 
-There are 340 Swift tests and eight packaging tests. The packaging tests use stand-ins for the signing and disk-image tools.
+There are 340 Swift tests and ten packaging tests. The packaging tests use stand-ins for the signing and disk-image tools.
 
 These cases were also checked by hand on macOS 27.3:
 

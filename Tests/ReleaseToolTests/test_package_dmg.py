@@ -32,6 +32,7 @@ class PackagingToolTests(unittest.TestCase):
             ROOT / "Sources/MouserAppSupport/Resources/MouserMouseMask.png",
             contents / "Resources/MouserMouseMask.png",
         )
+        (contents / "Resources/AppIcon.icns").write_bytes(b"Test application icon")
         self.stub_bin = self.sandbox / "bin"
         self.stub_bin.mkdir()
         self.stub_source = self.sandbox / "image-content"
@@ -191,6 +192,11 @@ esac
             self.run_command(["/usr/bin/plutil", "-extract", "LSMinimumSystemVersion", "raw", packaged / "Contents/Info.plist"]).stdout.strip(),
             "12.0",
         )
+        self.assertEqual(
+            self.run_command(["/usr/bin/plutil", "-extract", "CFBundleIconFile", "raw", packaged / "Contents/Info.plist"]).stdout.strip(),
+            "AppIcon",
+        )
+        self.assertEqual((packaged / "Contents/Resources/AppIcon.icns").read_bytes(), b"Test application icon")
         self.assertEqual(stat.S_IMODE((packaged / "Contents/MacOS/Mouser").stat().st_mode), 0o755)
         self.assertEqual(
             (packaged / "Contents/Resources/MouserMouseMask.png").read_bytes(),
@@ -198,6 +204,23 @@ esac
         )
         self.assertTrue((mount / "Applications").is_symlink())
         self.assertEqual(os.readlink(mount / "Applications"), "/Applications")
+
+    def test_missing_application_icon_is_rejected(self) -> None:
+        (self.app / "Contents/Resources/AppIcon.icns").unlink()
+        result = self.run_with()
+        self.assertEqual(result.returncode, 66)
+        self.assertIn("Missing application icon", result.stderr)
+        self.assertFalse(self.image.exists())
+
+    def test_missing_application_icon_metadata_is_rejected(self) -> None:
+        self.run_command(
+            ["/usr/bin/plutil", "-remove", "CFBundleIconFile", self.app / "Contents/Info.plist"],
+            check=False,
+        )
+        result = self.run_with()
+        self.assertEqual(result.returncode, 66)
+        self.assertIn("Missing application icon", result.stderr)
+        self.assertFalse(self.image.exists())
 
     def run_with(self, **extra: str) -> subprocess.CompletedProcess:
         return subprocess.run(

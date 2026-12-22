@@ -22,6 +22,12 @@ EXPECTED_ID="ca.glotov.mouser.app"
   exit 65
 }
 [ -x "$APP/Contents/MacOS/Mouser" ] || { printf 'Missing Mouser executable.\n' >&2; exit 66; }
+ICON_NAME="$(/usr/bin/plutil -extract CFBundleIconFile raw "$APP/Contents/Info.plist" 2>/dev/null)" || {
+  printf 'Missing application icon metadata.\n' >&2
+  exit 66
+}
+[ "$ICON_NAME" = AppIcon ] || { printf 'Unexpected application icon name.\n' >&2; exit 65; }
+[ -s "$APP/Contents/Resources/AppIcon.icns" ] || { printf 'Missing application icon resource.\n' >&2; exit 66; }
 [[ "$DMG" == *.dmg ]] || { printf 'Output path must end in .dmg.\n' >&2; exit 64; }
 [ ! -e "$DMG" ] || { printf 'Refusing to overwrite existing file: %s\n' "$DMG" >&2; exit 73; }
 
@@ -69,6 +75,9 @@ codesign --verify --deep --strict "$MOUNT/Mouser.app"
 /usr/bin/plutil -lint "$MOUNT/Mouser.app/Contents/Info.plist"
 [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$MOUNT/Mouser.app/Contents/Info.plist")" = "$EXPECTED_ID" ]
 [ "$(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$MOUNT/Mouser.app/Contents/Info.plist")" = "12.0" ]
+[ "$(/usr/bin/plutil -extract CFBundleIconFile raw "$MOUNT/Mouser.app/Contents/Info.plist")" = "AppIcon" ]
+[ -s "$MOUNT/Mouser.app/Contents/Resources/AppIcon.icns" ]
+/usr/bin/cmp -s "$STAGE/Mouser.app/Contents/Resources/AppIcon.icns" "$MOUNT/Mouser.app/Contents/Resources/AppIcon.icns"
 [ "$(stat -f '%Lp' "$MOUNT/Mouser.app/Contents/MacOS/Mouser")" = 755 ]
 [ "$(readlink "$MOUNT/Applications")" = /Applications ]
 codesign --display --verbose=4 "$MOUNT/Mouser.app"
