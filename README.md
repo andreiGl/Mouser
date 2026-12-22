@@ -2,7 +2,7 @@
 
 Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents sleep, signals user activity every 30 seconds, and can ping a VPN host to help prevent idle disconnects.
 
-**[Download Mouser 0.1.2](https://github.com/andreiGl/Mouser/releases/tag/v0.1.2)** for Apple Silicon Macs with macOS 12 or later.
+**[Download Mouser 0.1.3](https://github.com/andreiGl/Mouser/releases/tag/v0.1.3)** for Apple Silicon Macs with macOS 12 or later.
 
 <img width="425" height="474" alt="Mouser Status tab with activity and sleep prevention on" src="https://github.com/user-attachments/assets/3404459e-c0e6-4a35-b939-8a01a2fbdc68" />
 
@@ -16,7 +16,7 @@ Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents
 
 ## Install
 
-1. Download and open `Mouser-0.1.2.dmg`.
+1. Download and open `Mouser-0.1.3.dmg`.
 2. Drag `Mouser.app` to the `Applications` folder.
 3. Start Mouser and select the mouse icon in the menu bar.
 4. Turn on `Enable Mouser`. The app is off until you do this.
@@ -31,7 +31,7 @@ Mouser is a small menu-bar app that keeps your Mac awake and active. It prevents
 To check the download, compare its SHA-256 with this value:
 
 ```text
-9546f3a91025370ec506a272bdb7d35221a79b594b8f2ed38ab56f18f155e46f
+04ca1899ff4fd6aaef6a92d72904c538d627515fc828804a0593278ac4862b73
 ```
 
 ## Features
